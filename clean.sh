@@ -2,18 +2,18 @@
 #
 # Remove build output.
 #
-#   scripts/clean.sh          remove dist/ and build/
-#   scripts/clean.sh --all    also remove the Docker image and compiler cache
+#   ./clean.sh          remove dist/ and build/
+#   ./clean.sh --all    also remove the Docker image and compiler cache
 #
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/common.sh"
 
 ALL=0
 case "${1:-}" in
     -a|--all)  ALL=1 ;;
     -h|--help)
         cat <<USAGE
-${C_BOLD}Usage:${C_RESET} scripts/clean.sh [--all]
+${C_BOLD}Usage:${C_RESET} ./clean.sh [--all]
 
   (no option)   remove ${C_CYAN}dist/${C_RESET} and ${C_CYAN}build/${C_RESET}
   -a, --all     also remove the Docker toolchain image and the build cache

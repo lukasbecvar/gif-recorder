@@ -2,13 +2,13 @@
 #
 # Build and run the unit tests inside Docker.
 #
-#   scripts/test.sh
+#   ./test.sh
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/common.sh"
 
 case "${1:-}" in
     -h|--help)
-        printf '%sUsage:%s scripts/test.sh\n\nBuilds the test suite (Debug) in Docker and runs it with ctest.\n' "$C_BOLD" "$C_RESET"
+        printf '%sUsage:%s ./test.sh\n\nBuilds the test suite (Debug) in Docker and runs it with ctest.\n' "$C_BOLD" "$C_RESET"
         exit 0 ;;
     "") ;;
     *) fail "Unknown option: $1" ;;

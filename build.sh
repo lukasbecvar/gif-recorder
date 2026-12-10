@@ -2,28 +2,32 @@
 #
 # Build gif-recorder inside Docker and export the result to ./dist
 #
-#   scripts/build.sh              release build (incremental)
-#   scripts/build.sh --clean      wipe caches first, full rebuild
-#   scripts/build.sh --debug      debug build
+#   ./build.sh              release build (incremental)
+#   ./build.sh --clean      wipe caches first, full rebuild
+#   ./build.sh --debug      debug build
 #
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/common.sh"
 
 BUILD_TYPE="Release"
 CLEAN=0
 WITH_WAYLAND=ON
 WITH_X11=ON
 NATIVE=0
+PACKAGE=0
+VERSION_OVERRIDE=""
 
 usage() {
     cat <<USAGE
-${C_BOLD}Usage:${C_RESET} scripts/build.sh [options]
+${C_BOLD}Usage:${C_RESET} ./build.sh [options]
 
 ${C_BOLD}Options:${C_RESET}
   -c, --clean        Clean build (drop the compiler cache, rebuild everything)
   -d, --debug        Debug build (default: Release)
       --no-wayland   Build without the Wayland backend
       --no-x11       Build without the X11 backend
+      --deb          Also build a Debian package (dist/*.deb)
+      --version VER  Override the version (e.g. 1.2.0, used by CI releases)
       --native       Build on the host instead of Docker (needs dev packages)
   -h, --help         Show this help
 
@@ -38,6 +42,9 @@ while [[ $# -gt 0 ]]; do
         --no-wayland)  WITH_WAYLAND=OFF ;;
         --no-x11)      WITH_X11=OFF ;;
         --native)      NATIVE=1 ;;
+        --deb)         PACKAGE=1 ;;
+        --version)     [[ $# -ge 2 ]] || fail "--version needs a value"; VERSION_OVERRIDE="$2"; shift ;;
+        --version=*)   VERSION_OVERRIDE="${1#*=}" ;;
         -h|--help)     usage; exit 0 ;;
         *)             usage; fail "Unknown option: $1" ;;
     esac
@@ -46,6 +53,10 @@ done
 
 START=$(date +%s)
 VERSION="$(sed -nE 's/^ *VERSION ([0-9.]+)$/\1/p' "$ROOT_DIR/CMakeLists.txt" | head -n1)"
+if [[ -n "$VERSION_OVERRIDE" ]]; then
+    [[ "$VERSION_OVERRIDE" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]] || fail "Invalid version: $VERSION_OVERRIDE"
+    VERSION="$VERSION_OVERRIDE"
+fi
 MODE="$( ((NATIVE)) && echo native || echo docker )"
 
 banner "gif-recorder build" "version ${VERSION:-?} · ${MODE} · ${BUILD_TYPE}"
@@ -54,6 +65,8 @@ kv "Mode" "$MODE"
 kv "Clean" "$( ((CLEAN)) && echo yes || echo no )"
 kv "Wayland" "$WITH_WAYLAND"
 kv "X11" "$WITH_X11"
+kv "Version" "$VERSION"
+kv "Package" "$( ((PACKAGE)) && echo ".deb" || echo none )"
 kv "Output" "dist/"
 echo
 
@@ -81,7 +94,8 @@ if (( NATIVE )); then
         -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DGIFREC_WAYLAND="$WITH_WAYLAND" \
-        -DGIFREC_X11="$WITH_X11" >/dev/null
+        -DGIFREC_X11="$WITH_X11" \
+        -DGIFREC_VERSION="$VERSION" >/dev/null
     step_done
 
     step "Compiling"
@@ -91,6 +105,9 @@ if (( NATIVE )); then
     step "Staging install tree"
     DESTDIR="$DIST_DIR/root" cmake --install "$BUILD_DIR" >/dev/null
     cp "$BUILD_DIR/compile_commands.json" "$DIST_DIR/" 2>/dev/null || true
+    if (( PACKAGE )); then
+        (cd "$BUILD_DIR" && cpack -G DEB -B "$DIST_DIR/root/packages" >/dev/null)
+    fi
     step_done
 else
     need docker
@@ -116,6 +133,8 @@ else
             --build-arg WITH_WAYLAND="$WITH_WAYLAND" \
             --build-arg WITH_X11="$WITH_X11" \
             --build-arg CLEAN="$CLEAN" \
+            --build-arg VERSION="$VERSION" \
+            --build-arg PACKAGE="$PACKAGE" \
             --progress=plain \
             --output "type=local,dest=$DIST_DIR/root" \
             "$ROOT_DIR" 2>&1 \
@@ -143,6 +162,18 @@ cp "$BIN" "$DIST_DIR/.gif-recorder.tmp"
 mv -f "$DIST_DIR/.gif-recorder.tmp" "$DIST_DIR/gif-recorder"
 SIZE=$(stat -c %s "$DIST_DIR/gif-recorder")
 ok "dist/gif-recorder $(printf '%s(%s)%s' "$C_DIM" "$(human_size "$SIZE")" "$C_RESET")"
+rm -f "$DIST_DIR"/*.deb
+if (( PACKAGE )); then
+    shopt -s nullglob
+    debs=("$DIST_DIR"/root/packages/*.deb)
+    shopt -u nullglob
+    (( ${#debs[@]} )) || fail "No .deb package was produced"
+    for deb in "${debs[@]}"; do
+        mv "$deb" "$DIST_DIR/"
+        ok "dist/$(basename "$deb") $(printf '%s(%s)%s' "$C_DIM" "$(human_size "$(stat -c %s "$DIST_DIR/$(basename "$deb")")")" "$C_RESET")"
+    done
+fi
+rm -rf "$DIST_DIR/root/packages"
 ok "dist/root/ $(printf '%s(install tree: binary, .desktop, icon, docs)%s' "$C_DIM" "$C_RESET")"
 step_done
 
