@@ -57,6 +57,19 @@ RUN --mount=type=cache,id=gif-recorder-build,target=/build \
     cp /build/compile_commands.json /out/compile_commands.json
 
 # ---------------------------------------------------------------------------
+# test: build and run the unit tests
+# ---------------------------------------------------------------------------
+FROM toolchain AS test
+
+WORKDIR /src
+COPY . .
+
+RUN --mount=type=cache,id=gif-recorder-test,target=/build \
+    cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGIFREC_TESTS=ON \
+ && cmake --build /build \
+ && ctest --test-dir /build --output-on-failure
+
+# ---------------------------------------------------------------------------
 # artifact: just the files, exported to the host with --output
 # ---------------------------------------------------------------------------
 FROM scratch AS artifact

@@ -2,6 +2,7 @@
 # Shared helpers for the build scripts: colours, logging, step timing.
 
 set -Eeuo pipefail
+export LC_ALL="${LC_ALL:-C.UTF-8}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROJECT="gif-recorder"
@@ -22,11 +23,15 @@ banner() {
     local title="$1" sub="${2:-}"
     local width=60
     local line; line="$(printf '─%.0s' $(seq 1 "$width"))"
+    _banner_row() { # pads by characters, not bytes (UTF-8 safe)
+        local text="$1" style="$2"
+        local pad=$((width - 2 - ${#text}))
+        (( pad < 0 )) && pad=0
+        printf '%s│%s %s%s%s%*s %s│%s\n' "$C_MAGENTA" "$C_RESET" "$style" "$text" "$C_RESET" "$pad" "" "$C_MAGENTA" "$C_RESET"
+    }
     printf '\n%s╭%s╮%s\n' "$C_MAGENTA" "$line" "$C_RESET"
-    printf '%s│%s %s%-*s%s %s│%s\n' "$C_MAGENTA" "$C_RESET" "$C_BOLD" $((width - 2)) "$title" "$C_RESET" "$C_MAGENTA" "$C_RESET"
-    if [[ -n "$sub" ]]; then
-        printf '%s│%s %s%-*s%s %s│%s\n' "$C_MAGENTA" "$C_RESET" "$C_DIM" $((width - 2)) "$sub" "$C_RESET" "$C_MAGENTA" "$C_RESET"
-    fi
+    _banner_row "$title" "$C_BOLD"
+    [[ -n "$sub" ]] && _banner_row "$sub" "$C_DIM"
     printf '%s╰%s╯%s\n\n' "$C_MAGENTA" "$line" "$C_RESET"
 }
 

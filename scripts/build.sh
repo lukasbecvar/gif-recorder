@@ -138,7 +138,9 @@ fi
 step "Collecting artifacts"
 BIN="$DIST_DIR/root/usr/bin/gif-recorder"
 [[ -x "$BIN" ]] || fail "Binary not found: $BIN"
-cp "$BIN" "$DIST_DIR/gif-recorder"
+# copy + rename, so a running instance does not block the update
+cp "$BIN" "$DIST_DIR/.gif-recorder.tmp"
+mv -f "$DIST_DIR/.gif-recorder.tmp" "$DIST_DIR/gif-recorder"
 SIZE=$(stat -c %s "$DIST_DIR/gif-recorder")
 ok "dist/gif-recorder $(printf '%s(%s)%s' "$C_DIM" "$(human_size "$SIZE")" "$C_RESET")"
 ok "dist/root/ $(printf '%s(install tree: binary, .desktop, icon, docs)%s' "$C_DIM" "$C_RESET")"
