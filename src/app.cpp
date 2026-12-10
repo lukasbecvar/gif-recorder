@@ -716,7 +716,7 @@ void App::build_frame(Canvas* c) {
     if (!c) return;
     const Rect& o = outer_;
     const Rect& r = region_;
-    double big = theme::radius, small = 6;
+    double big = theme::radius, small = theme::radius_far;
     double tl = header_on_top_ ? big : small, bl = header_on_top_ ? small : big;
 
     std::vector<Rect> ring;
@@ -835,33 +835,33 @@ void App::build_header(Canvas* c) {
         Color ca = pressed(W::FormatArrow) ? bg_p
                    : hovered(W::FormatArrow) || popup_ == Popup::FormatMenu ? bg_h
                                                                             : bg;
-        c->fill_rounded(record_btn_, 6, 0, 0, 6, cl);
-        c->fill_rounded(arrow_btn_, 0, 6, 6, 0, ca);
+        c->fill_rounded(record_btn_, theme::radius_control, 0, 0, theme::radius_control, cl);
+        c->fill_rounded(arrow_btn_, 0, theme::radius_control, theme::radius_control, 0, ca);
         c->fill_rect(RectF(arrow_btn_.x, arrow_btn_.y + 6, 1, arrow_btn_.h - 12), theme::window.alpha(0.9));
         double ax = arrow_btn_.x + arrow_btn_.w / 2.0, ay = arrow_btn_.y + arrow_btn_.h / 2.0 + 1;
         c->line(ax - 4, ay - 2, ax, ay + 2, 1.6, theme::text);
         c->line(ax, ay + 2, ax + 4, ay - 2, 1.6, theme::text);
     } else {
-        paint_button(c, W::Record, 0, record_btn_, bg, bg_h, bg_p, 6);
-        if (state_ == State::Encoding) c->fill_rounded(record_btn_, 6, theme::button.alpha(0.6));
+        paint_button(c, W::Record, 0, record_btn_, bg, bg_h, bg_p, theme::radius_control);
+        if (state_ == State::Encoding) c->fill_rounded(record_btn_, theme::radius_control, theme::button.alpha(0.6));
     }
     double icx = compact ? record_btn_.x + record_btn_.w / 2.0 : record_btn_.x + 12 + 6;
     double icy = record_btn_.y + record_btn_.h / 2.0;
     switch (state_) {
     case State::Idle: c->fill_circle(icx, icy, 6, theme::red); break;
     case State::Encoding: spinner(c, icx, icy, 6, theme::text); break;
-    default: c->fill_rounded(RectF(icx - 5, icy - 5, 10, 10), 2, theme::text); break;
+    default: c->fill_rounded(RectF(icx - 5, icy - 5, 10, 10), 1, theme::text); break;
     }
     if (!compact) c->text(bold(), theme::font_ui, icx + 6 + 8, icy, label, fg);
 
     // --- menu + close (flat)
-    paint_button(c, W::Menu, 0, menu_btn_, theme::none, theme::flat_hover, theme::flat_pressed, 6);
-    if (popup_ == Popup::MainMenu) c->fill_rounded(menu_btn_, 6, theme::flat_hover);
+    paint_button(c, W::Menu, 0, menu_btn_, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
+    if (popup_ == Popup::MainMenu) c->fill_rounded(menu_btn_, theme::radius_control, theme::flat_hover);
     Color mc = state_ == State::Idle ? theme::text : theme::text_disabled;
     double mx = menu_btn_.x + menu_btn_.w / 2.0, my = menu_btn_.y + menu_btn_.h / 2.0;
     for (int i = -1; i <= 1; i++) c->line(mx - 7, my + i * 5, mx + 7, my + i * 5, 1.8, mc);
 
-    paint_button(c, W::Close, 0, close_btn_, theme::none, theme::red.alpha(0.85), theme::red_pressed, 16);
+    paint_button(c, W::Close, 0, close_btn_, theme::none, theme::red.alpha(0.85), theme::red_pressed, theme::radius_control);
     double cx = close_btn_.x + close_btn_.w / 2.0, cy = close_btn_.y + close_btn_.h / 2.0;
     c->line(cx - 5, cy - 5, cx + 5, cy + 5, 1.8, theme::text);
     c->line(cx - 5, cy + 5, cx + 5, cy - 5, 1.8, theme::text);
@@ -896,8 +896,8 @@ void App::build_header(Canvas* c) {
     if (state_ == State::Encoding) {
         double p = recorder_.progress();
         RectF track(h.x + 10, header_on_top_ ? h.bottom() - 4 : h.y + 1, h.w - 20, 3);
-        c->fill_rounded(track, 1.5, theme::track);
-        c->fill_rounded(RectF(track.x, track.y, std::max(3.0, track.w * p), track.h), 1.5, theme::blue);
+        c->fill_rect(track, theme::track);
+        c->fill_rect(RectF(track.x, track.y, std::max(3.0, track.w * p), track.h), theme::blue);
     }
 }
 
@@ -908,8 +908,9 @@ void App::build_countdown(Canvas* c) {
     double cx = region_.x + region_.w / 2.0, cy = region_.y + region_.h / 2.0;
     bubble_rect_ = RectF(cx - 46, cy - 46, 92, 92).to_rect();
     if (!c) return;
-    c->fill_circle(cx, cy, 44, theme::bubble);
-    c->stroke_circle(cx, cy, 44, 2, theme::red.alpha(0.9));
+    RectF box(cx - 42, cy - 42, 84, 84);
+    c->fill_rounded(box, theme::radius_panel, theme::bubble);
+    c->stroke_rounded(box, theme::radius_panel, 2, theme::red.alpha(0.9));
     c->text(bold(), 40, cx, cy, std::to_string(left), theme::text, Align::Center);
 }
 
@@ -917,7 +918,7 @@ void App::menu_item(Canvas* c, W id, int index, const Rect& r, const std::string
                     bool checked, bool enabled) {
     add_hit(id, index, r, enabled);
     if (!c) return;
-    if (enabled) paint_button(c, id, index, r, theme::none, theme::flat_hover, theme::flat_pressed, 6);
+    if (enabled) paint_button(c, id, index, r, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
     double cy = r.y + r.h / 2.0;
     Color fg = enabled ? theme::text : theme::text_disabled;
     c->text(regular(), theme::font_ui, r.x + 30, cy, label, fg);
@@ -942,7 +943,7 @@ void App::build_format_menu(Canvas* c) {
     Rect anchor = record_btn_.united(arrow_btn_);
     popup_rect_ = popup_rect(anchor, w, n * item_h + 12, false);
     add_hit(W::Panel, 0, popup_rect_);
-    paint_panel(c, popup_rect_, 8);
+    paint_panel(c, popup_rect_, theme::radius_panel);
     for (int i = 0; i < n; i++) {
         OutputFormat f = (OutputFormat)i;
         bool needs = format_needs_ffmpeg(f);
@@ -958,7 +959,7 @@ void App::build_main_menu(Canvas* c) {
     const int h = 4 * item_h + 9 + 12;
     popup_rect_ = popup_rect(menu_btn_, w, h, true);
     add_hit(W::Panel, 0, popup_rect_);
-    paint_panel(c, popup_rect_, 8);
+    paint_panel(c, popup_rect_, theme::radius_panel);
     int x = popup_rect_.x + 6, y = popup_rect_.y + 6, iw = w - 12;
     menu_item(c, W::MenuPreferences, 0, {x, y, iw, item_h}, "Preferences", "", false, true);
     y += item_h;
@@ -979,9 +980,9 @@ void App::stepper(Canvas* c, double right, double cy, W dec, W inc, const std::s
     add_hit(dec, 0, rd, can_dec);
     add_hit(inc, 0, ri, can_inc);
     if (!c) return;
-    c->fill_rounded(RectF(rd.x, rd.y, bw * 2 + vw, 28), 6, theme::button);
-    if (can_dec) paint_button(c, dec, 0, rd, theme::none, theme::flat_hover, theme::flat_pressed, 6);
-    if (can_inc) paint_button(c, inc, 0, ri, theme::none, theme::flat_hover, theme::flat_pressed, 6);
+    c->fill_rounded(RectF(rd.x, rd.y, bw * 2 + vw, 28), theme::radius_control, theme::button);
+    if (can_dec) paint_button(c, dec, 0, rd, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
+    if (can_inc) paint_button(c, inc, 0, ri, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
     double dcx = rd.x + bw / 2.0, icx = ri.x + bw / 2.0;
     c->line(dcx - 5, cy, dcx + 5, cy, 1.8, can_dec ? theme::text : theme::text_disabled);
     c->line(icx - 5, cy, icx + 5, cy, 1.8, can_inc ? theme::text : theme::text_disabled);
@@ -994,9 +995,9 @@ void App::toggle(Canvas* c, W id, double right, double cy, bool on) {
     add_hit(id, 0, r);
     if (!c) return;
     Color track = on ? (hovered(id) ? theme::blue_hover : theme::blue) : (hovered(id) ? theme::button_hover : theme::track);
-    c->fill_rounded(r, 12, track);
+    c->fill_rounded(r, theme::radius_control, track);
     double kx = on ? r.right() - 12 : r.x + 12;
-    c->fill_circle(kx, cy, 9, theme::text);
+    c->fill_rounded(RectF(kx - 9, cy - 9, 18, 18), 2, theme::text);
 }
 
 void App::build_preferences(Canvas* c) {
@@ -1005,13 +1006,13 @@ void App::build_preferences(Canvas* c) {
     Rect d = dialog_rect(w, h);
     popup_rect_ = d;
     add_hit(W::Panel, 0, d);
-    paint_panel(c, d, 12);
+    paint_panel(c, d, theme::radius_panel);
 
     Rect close{d.right() - 12 - 28, d.y + 12, 28, 28};
     add_hit(W::PrefClose, 0, close);
     if (c) {
         c->text(bold(), theme::font_title, d.x + pad, d.y + 27, "Preferences", theme::text);
-        paint_button(c, W::PrefClose, 0, close, theme::none, theme::flat_hover, theme::flat_pressed, 14);
+        paint_button(c, W::PrefClose, 0, close, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
         double cx = close.x + 14, cy = close.y + 14;
         c->line(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5, 1.6, theme::text);
         c->line(cx - 4.5, cy + 4.5, cx + 4.5, cy - 4.5, 1.6, theme::text);
@@ -1036,15 +1037,15 @@ void App::build_preferences(Canvas* c) {
     {
         const int sw = 60, n = 4;
         double x0 = right - sw * n, cy = y + row / 2.0;
-        if (c) c->fill_rounded(RectF(x0, cy - 14, sw * n, 28), 6, theme::button);
+        if (c) c->fill_rounded(RectF(x0, cy - 14, sw * n, 28), theme::radius_control, theme::button);
         for (int i = 0; i < n; i++) {
             OutputFormat f = (OutputFormat)i;
             bool enabled = !format_needs_ffmpeg(f) || has_ffmpeg_;
             Rect r = RectF(x0 + i * sw, cy - 14, sw, 28).to_rect();
             add_hit(W::PrefFormat, i, r, enabled);
             if (!c) continue;
-            if (config_.format == f) c->fill_rounded(r, 6, theme::blue);
-            else if (enabled) paint_button(c, W::PrefFormat, i, r, theme::none, theme::flat_hover, theme::flat_pressed, 6);
+            if (config_.format == f) c->fill_rounded(r, theme::radius_control, theme::blue);
+            else if (enabled) paint_button(c, W::PrefFormat, i, r, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
             c->text(regular(), theme::font_ui, r.x + sw / 2.0, cy, format_name(f),
                     enabled ? theme::text : theme::text_disabled, Align::Center);
         }
@@ -1088,7 +1089,7 @@ void App::build_preferences(Canvas* c) {
         Rect btn = RectF(right - 86, cy - 14, 86, 28).to_rect();
         add_hit(W::PrefChangeDir, 0, btn);
         if (c) {
-            paint_button(c, W::PrefChangeDir, 0, btn, theme::button, theme::button_hover, theme::button_pressed, 6);
+            paint_button(c, W::PrefChangeDir, 0, btn, theme::button, theme::button_hover, theme::button_pressed, theme::radius_control);
             c->text(regular(), theme::font_ui, btn.x + btn.w / 2.0, cy, "Change…", theme::text, Align::Center);
             double lx = d.x + pad + Canvas::measure(regular(), theme::font_ui, "Save to") + 16;
             std::string p = elide_left(regular(), theme::font_ui, pretty_path(config_.effective_save_dir()),
@@ -1114,7 +1115,7 @@ void App::build_about(Canvas* c) {
     Rect d = dialog_rect(w, h);
     popup_rect_ = d;
     add_hit(W::Panel, 0, d);
-    paint_panel(c, d, 12);
+    paint_panel(c, d, theme::radius_panel);
     Rect btn{d.x + (w - 110) / 2, d.bottom() - 20 - 32, 110, 32};
     add_hit(W::AboutClose, 0, btn);
     if (!c) return;
@@ -1129,7 +1130,7 @@ void App::build_about(Canvas* c) {
     c->text(regular(), theme::font_small, cx, d.y + 172, strprintf("Running on %s", platform_.name()),
             theme::text_dim, Align::Center);
     c->text(regular(), theme::font_small, cx, d.y + 190, "MIT License", theme::text_dim, Align::Center);
-    paint_button(c, W::AboutClose, 0, btn, theme::button, theme::button_hover, theme::button_pressed, 6);
+    paint_button(c, W::AboutClose, 0, btn, theme::button, theme::button_hover, theme::button_pressed, theme::radius_control);
     c->text(regular(), theme::font_ui, btn.x + btn.w / 2.0, btn.y + 16, "Close", theme::text, Align::Center);
 }
 
@@ -1159,11 +1160,11 @@ void App::build_toast(Canvas* c) {
     add_hit(W::ToastClose, 0, close);
     if (!c) return;
 
-    c->fill_rounded(RectF(x - 1, y - 1, w + 2, h + 2), 11, toast_.error ? theme::red.alpha(0.8) : theme::popup_outline);
-    c->fill_rounded(toast_rect_, 10, theme::popup);
+    c->fill_rounded(RectF(x - 1, y - 1, w + 2, h + 2), theme::radius_panel + 1, toast_.error ? theme::red.alpha(0.8) : theme::popup_outline);
+    c->fill_rounded(toast_rect_, theme::radius_panel, theme::popup);
 
     double icx = x + 16 + 9;
-    c->fill_circle(icx, cy, 9, toast_.error ? theme::red : theme::green);
+    c->fill_rounded(RectF(icx - 9, cy - 9, 18, 18), theme::radius_control, toast_.error ? theme::red : theme::green);
     if (toast_.error) {
         c->line(icx, cy - 4.5, icx, cy + 1, 2, theme::text);
         c->fill_circle(icx, cy + 4.5, 1.2, theme::text);
@@ -1176,10 +1177,10 @@ void App::build_toast(Canvas* c) {
         c->text(regular(), theme::font_ui, x + 16 + 26, ty + i * line_h, lines[i], theme::text);
 
     if (has_file) {
-        paint_button(c, W::ToastShow, 0, show, theme::button, theme::button_hover, theme::button_pressed, 6);
+        paint_button(c, W::ToastShow, 0, show, theme::button, theme::button_hover, theme::button_pressed, theme::radius_control);
         c->text(regular(), theme::font_ui, show.x + show.w / 2.0, cy, "Show", theme::text, Align::Center);
     }
-    paint_button(c, W::ToastClose, 0, close, theme::none, theme::flat_hover, theme::flat_pressed, 14);
+    paint_button(c, W::ToastClose, 0, close, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
     double ccx = close.x + 14;
     c->line(ccx - 4, cy - 4, ccx + 4, cy + 4, 1.6, theme::text_dim);
     c->line(ccx - 4, cy + 4, ccx + 4, cy - 4, 1.6, theme::text_dim);

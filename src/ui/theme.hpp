@@ -31,7 +31,10 @@ inline constexpr Color bubble = Color::rgb(0x18181b, 0xd8);
 
 inline constexpr double header_height = 46;
 inline constexpr double border = 4;
-inline constexpr double radius = 10;
+inline constexpr double radius = 6;          // window corners on the header side
+inline constexpr double radius_far = 2;      // window corners on the other side
+inline constexpr double radius_control = 3;  // buttons, inputs, switches
+inline constexpr double radius_panel = 5;    // menus, dialogs, notifications
 inline constexpr double font_ui = 13;
 inline constexpr double font_small = 11;
 inline constexpr double font_title = 15;
