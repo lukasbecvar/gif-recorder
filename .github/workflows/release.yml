@@ -1,0 +1,61 @@
+name: Release
+
+# When a GitHub release is published (tag like v1.2.0), build the Debian
+# package with that version and attach it to the release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (without the leading v), e.g. 1.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    name: Debian package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT:-${TAG#v}}"
+          if [[ ! "$VERSION" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
+            echo "::error::Release tag '$TAG' is not a valid version (expected e.g. v1.2.0)"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION"
+
+      - name: Run unit tests
+        run: ./test.sh
+
+      - name: Build .deb
+        run: ./build.sh --clean --deb --version "${{ steps.version.outputs.version }}"
+
+      - name: Check package
+        run: |
+          deb=$(ls dist/*.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/*.deb --clobber
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gif-recorder-deb-${{ steps.version.outputs.version }}
+          path: dist/*.deb

@@ -46,26 +46,52 @@ start right away.
 
 ### With Docker (recommended)
 
+The four scripts in the project root cover everything:
+
 ```bash
-scripts/build.sh            # incremental release build  ->  dist/gif-recorder
-scripts/build.sh --clean    # clean build from scratch
-scripts/build.sh --debug    # debug build
-scripts/test.sh             # build + run the unit tests
-scripts/clean.sh            # remove dist/ and build/
-scripts/clean.sh --all      # ... and the Docker image + compiler cache
+./start.sh                  # build if needed, then run the app
+./build.sh                  # incremental release build  ->  dist/gif-recorder
+./build.sh --clean          # clean build from scratch
+./build.sh --debug          # debug build
+./build.sh --deb            # also build a Debian package  ->  dist/*.deb
+./test.sh                   # build + run the unit tests
+./clean.sh                  # remove dist/ and build/
+./clean.sh --all            # ... and the Docker image + compiler cache
 ```
 
-`scripts/build.sh --help` lists all options (`--no-wayland`, `--no-x11`,
-`--native`, …).
+Each script has `--help`. `build.sh` also accepts `--version VER`,
+`--no-wayland`, `--no-x11` and `--native` (build on the host without Docker).
+`start.sh` rebuilds automatically when a source file is newer than the binary,
+and passes everything after `--` on to the app, e.g. `./start.sh -- --verbose`.
 
 The build runs on Ubuntu 24.04. Because that glibc is older, the binary also
 runs on newer distributions. You get:
 
 ```
-dist/gif-recorder        the program
-dist/root/usr/...        install tree (binary, .desktop file, icon, docs)
-dist/docker-build.log    full compiler output
+dist/gif-recorder                  the program
+dist/gif-recorder_<ver>_amd64.deb  Debian/Ubuntu package (with --deb)
+dist/root/usr/...                  install tree (binary, .desktop file, icon, docs)
+dist/docker-build.log              full compiler output
 ```
+
+The `.deb` package works on Ubuntu 24.04+ and Debian 13+. Its library
+dependencies are detected automatically:
+
+```bash
+sudo apt install ./dist/gif-recorder_*_amd64.deb
+```
+
+### Continuous integration
+
+GitHub Actions workflows live in `.github/workflows/`:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` | every push and pull request | `./test.sh` + `./build.sh`; the binary is uploaded as an artifact |
+| `release.yml` | a GitHub release is published | runs the tests, builds the `.deb` with the version from the tag (`v1.2.0` → `1.2.0`) and attaches it to the release |
+
+`release.yml` can also be started by hand (*Actions → Release → Run workflow*)
+with a version number. The package is then only uploaded as an artifact.
 
 ### Native build
 
@@ -105,7 +131,7 @@ sudo cmake --install build
 ## Usage
 
 ```bash
-./dist/gif-recorder
+./start.sh            # or ./dist/gif-recorder, or gif-recorder once installed
 ```
 
 - **Move** the frame by dragging its header. **Resize** it by dragging any
@@ -184,7 +210,10 @@ src/
   encode/                GIF encoder, ffmpeg encoder, background encode worker
   dbus/                  tiny libdbus wrapper, portal helpers
 tests/                   GIF round-trip test with an independent decoder
-scripts/                 build / test / clean scripts
+build.sh test.sh         build and test scripts (Docker)
+clean.sh start.sh        cleanup, build-if-needed + run
+scripts/lib/             shared helpers for the scripts
+.github/workflows/       CI (tests on push) and release (.deb) workflows
 protocols/               wlr-layer-shell protocol XML
 third_party/stb/         stb_truetype
 assets/fonts/            DejaVu Sans (embedded into the binary)
@@ -212,3 +241,5 @@ Bundled third-party files:
 - `protocols/wlr-layer-shell-unstable-v1.xml`: © Drew DeVault, MIT-style
   license (the `namespace` argument was renamed to `name_space` so the
   generated header compiles as C++)
+- `protocols/xdg-toplevel-icon-v1.xml`: © Matthias Klumpp, David Edmundson,
+  MIT license

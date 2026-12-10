@@ -9,6 +9,9 @@ option(GIFREC_WAYLAND "Build the Wayland backend (layer-shell + xdg-desktop-port
 option(GIFREC_X11     "Build the X11 backend (Xlib + XShm + XFixes)" ON)
 option(GIFREC_TESTS   "Build the unit tests" OFF)
 
+# Version shown in the app and used for packages (CI sets it from the git tag)
+set(GIFREC_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string of the build")
+
 if(NOT GIFREC_WAYLAND AND NOT GIFREC_X11)
     message(FATAL_ERROR "At least one of GIFREC_WAYLAND / GIFREC_X11 must be enabled")
 endif()
@@ -61,7 +64,7 @@ add_executable(gif-recorder ${SOURCES})
 target_include_directories(gif-recorder PRIVATE src third_party ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(gif-recorder PRIVATE PkgConfig::DBUS Threads::Threads)
 target_compile_definitions(gif-recorder PRIVATE
-    GIFREC_VERSION="${PROJECT_VERSION}")
+    GIFREC_VERSION="${GIFREC_VERSION}")
 target_compile_options(gif-recorder PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-missing-field-initializers>)
 
@@ -151,8 +154,25 @@ install(FILES data/gif-recorder.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/app
 install(FILES data/gif-recorder.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES LICENSE README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
+# --------------------------------------------------------------------------
+# Debian package (cpack -G DEB)
+# --------------------------------------------------------------------------
+set(CPACK_PACKAGE_NAME "gif-recorder")
+set(CPACK_PACKAGE_VERSION "${GIFREC_VERSION}")
+set(CPACK_PACKAGE_VENDOR "Lukáš Bečvář")
+set(CPACK_PACKAGE_CONTACT "Lukáš Bečvář <becvarlukas99@gmail.com>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Animated GIF screen recorder for Wayland and X11")
+set(CPACK_PACKAGE_DESCRIPTION "Record a region of the screen as an animated GIF, or as APNG, WebM or MP4 with ffmpeg. Works on Wayland through layer-shell and xdg-desktop-portal screencasting, and on X11.")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "xdg-desktop-portal, xdg-desktop-portal-kde | xdg-desktop-portal-gnome | xdg-desktop-portal-wlr | xdg-desktop-portal-backend")
+set(CPACK_DEBIAN_PACKAGE_SUGGESTS "ffmpeg")
+include(CPack)
+
 message(STATUS "")
-message(STATUS "gif-recorder ${PROJECT_VERSION}")
+message(STATUS "gif-recorder ${GIFREC_VERSION}")
 message(STATUS "  Build type : ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Wayland    : ${GIFREC_WAYLAND}")
 message(STATUS "  X11        : ${GIFREC_X11}")

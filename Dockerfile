@@ -29,6 +29,8 @@ RUN apt-get update \
         libx11-dev \
         libxext-dev \
         libxfixes-dev \
+        dpkg-dev \
+        file \
  && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------------------------
@@ -40,6 +42,8 @@ ARG BUILD_TYPE=Release
 ARG WITH_WAYLAND=ON
 ARG WITH_X11=ON
 ARG CLEAN=0
+ARG VERSION=
+ARG PACKAGE=0
 
 WORKDIR /src
 COPY . .
@@ -51,10 +55,16 @@ RUN --mount=type=cache,id=gif-recorder-build,target=/build \
         -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DGIFREC_WAYLAND=${WITH_WAYLAND} \
-        -DGIFREC_X11=${WITH_X11}; \
+        -DGIFREC_X11=${WITH_X11} \
+        ${VERSION:+-DGIFREC_VERSION=${VERSION}}; \
     cmake --build /build; \
     DESTDIR=/out cmake --install /build; \
-    cp /build/compile_commands.json /out/compile_commands.json
+    cp /build/compile_commands.json /out/compile_commands.json; \
+    if [ "${PACKAGE}" = "1" ]; then \
+        rm -rf /build/_packages; \
+        (cd /build && cpack -G DEB -B /build/_packages); \
+        mkdir -p /out/packages && cp /build/_packages/*.deb /out/packages/; \
+    fi
 
 # ---------------------------------------------------------------------------
 # test: build and run the unit tests
