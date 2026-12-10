@@ -74,6 +74,7 @@ private:
     static void on_global(void* data, wl_registry* reg, uint32_t name, const char* iface, uint32_t version);
     static void on_global_remove(void* data, wl_registry* reg, uint32_t name);
 
+    void setup_seat();
     void create_surface();
     void configure(int w, int h);
     void update_scale();
@@ -193,6 +194,7 @@ void WaylandPlatform::on_global(void* data, wl_registry* reg, uint32_t name, con
         p->shm_ = (wl_shm*)wl_registry_bind(reg, name, &wl_shm_interface, 1);
     } else if (i == wl_seat_interface.name && !p->seat_) {
         p->seat_ = (wl_seat*)wl_registry_bind(reg, name, &wl_seat_interface, std::min<uint32_t>(version, 5));
+        p->setup_seat();
     } else if (i == zwlr_layer_shell_v1_interface.name) {
         p->layer_shell_version_ = std::min<uint32_t>(version, 4);
         p->layer_shell_ =
@@ -241,6 +243,95 @@ void WaylandPlatform::on_global_remove(void* data, wl_registry*, uint32_t name) 
     }
 }
 
+// Must run right after binding wl_seat: its "capabilities" event arrives with
+// the next roundtrip and would be dropped without a listener.
+void WaylandPlatform::setup_seat() {
+    static const wl_seat_listener seat_listener = {
+        .capabilities =
+            [](void* data, wl_seat* seat, uint32_t caps) {
+                auto* p = static_cast<WaylandPlatform*>(data);
+                logx::debug("seat capabilities: pointer=%d keyboard=%d", !!(caps & WL_SEAT_CAPABILITY_POINTER),
+                            !!(caps & WL_SEAT_CAPABILITY_KEYBOARD));
+                if ((caps & WL_SEAT_CAPABILITY_POINTER) && !p->pointer_) {
+                    p->pointer_ = wl_seat_get_pointer(seat);
+                    static const wl_pointer_listener pointer_listener = {
+                        .enter =
+                            [](void* data, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) {
+                                auto* p = static_cast<WaylandPlatform*>(data);
+                                p->enter_serial_ = serial;
+                                logx::debug("pointer enter %.0f,%.0f", wl_fixed_to_double(x), wl_fixed_to_double(y));
+                                p->pointer_inside_ = true;
+                                p->cursor_valid_ = false;
+                                if (p->app_)
+                                    p->app_->on_pointer_motion(wl_fixed_to_double(x), wl_fixed_to_double(y));
+                                p->apply_cursor();
+                            },
+                        .leave =
+                            [](void* data, wl_pointer*, uint32_t, wl_surface*) {
+                                auto* p = static_cast<WaylandPlatform*>(data);
+                                p->pointer_inside_ = false;
+                                if (p->app_) p->app_->on_pointer_leave();
+                            },
+                        .motion =
+                            [](void* data, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+                                auto* p = static_cast<WaylandPlatform*>(data);
+                                if (p->app_)
+                                    p->app_->on_pointer_motion(wl_fixed_to_double(x), wl_fixed_to_double(y));
+                                p->apply_cursor();
+                            },
+                        .button =
+                            [](void* data, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+                                auto* p = static_cast<WaylandPlatform*>(data);
+                                int b = button == BTN_LEFT ? 1 : button == BTN_MIDDLE ? 2 : button == BTN_RIGHT ? 3 : 0;
+                                logx::debug("pointer button %u %s", button, state ? "down" : "up");
+                                if (p->app_ && b)
+                                    p->app_->on_pointer_button(b, state == WL_POINTER_BUTTON_STATE_PRESSED);
+                                p->apply_cursor();
+                            },
+                        .axis =
+                            [](void* data, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
+                                auto* p = static_cast<WaylandPlatform*>(data);
+                                if (p->app_ && axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
+                                    p->app_->on_scroll(wl_fixed_to_double(value));
+                            },
+                        .frame = [](void*, wl_pointer*) {},
+                        .axis_source = [](void*, wl_pointer*, uint32_t) {},
+                        .axis_stop = [](void*, wl_pointer*, uint32_t, uint32_t) {},
+                        .axis_discrete = [](void*, wl_pointer*, uint32_t, int32_t) {},
+                    };
+                    wl_pointer_add_listener(p->pointer_, &pointer_listener, p);
+                    if (p->cursor_shape_mgr_)
+                        p->cursor_device_ = wp_cursor_shape_manager_v1_get_pointer(p->cursor_shape_mgr_, p->pointer_);
+                }
+                if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !p->keyboard_) {
+                    p->keyboard_ = wl_seat_get_keyboard(seat);
+                    static const wl_keyboard_listener keyboard_listener = {
+                        .keymap = [](void*, wl_keyboard*, uint32_t, int32_t fd, uint32_t) { close(fd); },
+                        .enter = [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {},
+                        .leave = [](void*, wl_keyboard*, uint32_t, wl_surface*) {},
+                        .key =
+                            [](void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+                                auto* p = static_cast<WaylandPlatform*>(data);
+                                if (p->app_)
+                                    p->app_->on_key((int)key, state == WL_KEYBOARD_KEY_STATE_PRESSED, p->mods_);
+                            },
+                        .modifiers =
+                            [](void* data, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t, uint32_t,
+                               uint32_t) {
+                                // bit 2 is Control in practically every XKB keymap
+                                static_cast<WaylandPlatform*>(data)->mods_ =
+                                    (depressed & 0x4) ? keys::ModCtrl : 0;
+                            },
+                        .repeat_info = [](void*, wl_keyboard*, int32_t, int32_t) {},
+                    };
+                    wl_keyboard_add_listener(p->keyboard_, &keyboard_listener, p);
+                }
+            },
+        .name = [](void*, wl_seat*, const char*) {},
+    };
+    wl_seat_add_listener(seat_, &seat_listener, this);
+}
+
 bool WaylandPlatform::init(std::string& error) {
     display_ = wl_display_connect(nullptr);
     if (!display_) {
@@ -270,89 +361,6 @@ bool WaylandPlatform::init(std::string& error) {
 
     wake_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 
-    // seat
-    if (seat_) {
-        static const wl_seat_listener seat_listener = {
-            .capabilities =
-                [](void* data, wl_seat* seat, uint32_t caps) {
-                    auto* p = static_cast<WaylandPlatform*>(data);
-                    if ((caps & WL_SEAT_CAPABILITY_POINTER) && !p->pointer_) {
-                        p->pointer_ = wl_seat_get_pointer(seat);
-                        static const wl_pointer_listener pointer_listener = {
-                            .enter =
-                                [](void* data, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) {
-                                    auto* p = static_cast<WaylandPlatform*>(data);
-                                    p->enter_serial_ = serial;
-                                    p->pointer_inside_ = true;
-                                    p->cursor_valid_ = false;
-                                    if (p->app_)
-                                        p->app_->on_pointer_motion(wl_fixed_to_double(x), wl_fixed_to_double(y));
-                                    p->apply_cursor();
-                                },
-                            .leave =
-                                [](void* data, wl_pointer*, uint32_t, wl_surface*) {
-                                    auto* p = static_cast<WaylandPlatform*>(data);
-                                    p->pointer_inside_ = false;
-                                    if (p->app_) p->app_->on_pointer_leave();
-                                },
-                            .motion =
-                                [](void* data, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
-                                    auto* p = static_cast<WaylandPlatform*>(data);
-                                    if (p->app_)
-                                        p->app_->on_pointer_motion(wl_fixed_to_double(x), wl_fixed_to_double(y));
-                                    p->apply_cursor();
-                                },
-                            .button =
-                                [](void* data, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
-                                    auto* p = static_cast<WaylandPlatform*>(data);
-                                    int b = button == BTN_LEFT ? 1 : button == BTN_MIDDLE ? 2 : button == BTN_RIGHT ? 3 : 0;
-                                    if (p->app_ && b)
-                                        p->app_->on_pointer_button(b, state == WL_POINTER_BUTTON_STATE_PRESSED);
-                                    p->apply_cursor();
-                                },
-                            .axis =
-                                [](void* data, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
-                                    auto* p = static_cast<WaylandPlatform*>(data);
-                                    if (p->app_ && axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
-                                        p->app_->on_scroll(wl_fixed_to_double(value));
-                                },
-                            .frame = [](void*, wl_pointer*) {},
-                            .axis_source = [](void*, wl_pointer*, uint32_t) {},
-                            .axis_stop = [](void*, wl_pointer*, uint32_t, uint32_t) {},
-                            .axis_discrete = [](void*, wl_pointer*, uint32_t, int32_t) {},
-                        };
-                        wl_pointer_add_listener(p->pointer_, &pointer_listener, p);
-                        if (p->cursor_shape_mgr_)
-                            p->cursor_device_ = wp_cursor_shape_manager_v1_get_pointer(p->cursor_shape_mgr_, p->pointer_);
-                    }
-                    if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !p->keyboard_) {
-                        p->keyboard_ = wl_seat_get_keyboard(seat);
-                        static const wl_keyboard_listener keyboard_listener = {
-                            .keymap = [](void*, wl_keyboard*, uint32_t, int32_t fd, uint32_t) { close(fd); },
-                            .enter = [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {},
-                            .leave = [](void*, wl_keyboard*, uint32_t, wl_surface*) {},
-                            .key =
-                                [](void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
-                                    auto* p = static_cast<WaylandPlatform*>(data);
-                                    if (p->app_)
-                                        p->app_->on_key((int)key, state == WL_KEYBOARD_KEY_STATE_PRESSED, p->mods_);
-                                },
-                            .modifiers =
-                                [](void* data, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t, uint32_t,
-                                   uint32_t) {
-                                    // bit 2 is Control in practically every XKB keymap
-                                    static_cast<WaylandPlatform*>(data)->mods_ =
-                                        (depressed & 0x4) ? keys::ModCtrl : 0;
-                                },
-                            .repeat_info = [](void*, wl_keyboard*, int32_t, int32_t) {},
-                        };
-                        wl_keyboard_add_listener(p->keyboard_, &keyboard_listener, p);
-                    }
-                },
-            .name = [](void*, wl_seat*, const char*) {},
-        };
-        wl_seat_add_listener(seat_, &seat_listener, this);
-    }
 
     create_surface();
     while (!configured_ && !closed_)
