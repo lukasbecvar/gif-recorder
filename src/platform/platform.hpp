@@ -38,6 +38,7 @@ public:
     virtual void on_pointer_leave() = 0;
     virtual void on_scroll(double dy) = 0;
     virtual void on_key(int evdev_code, bool pressed, unsigned mods) = 0;
+    virtual void on_close_requested() = 0; // e.g. "Close" on the taskbar entry
 
     // paint: areas the UI draws into; input: areas that receive pointer input.
     virtual void regions(std::vector<Rect>& paint, std::vector<Rect>& input) = 0;

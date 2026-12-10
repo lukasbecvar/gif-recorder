@@ -8,6 +8,7 @@
 #include "capture/x11_capture.hpp"
 #include "platform/platform.hpp"
 #include "ui/canvas.hpp"
+#include "ui/icon.hpp"
 #include "util.hpp"
 
 #include <X11/Xatom.h>
@@ -45,10 +46,13 @@ private:
     void redraw();
     void set_shape(int kind, const std::vector<Rect>& rects);
     void apply_cursor();
+    void create_taskbar_proxy();
 
     Display* dpy_ = nullptr;
     int screen_ = 0;
     Window root_ = 0, win_ = 0;
+    Window proxy_ = 0; // invisible managed window: taskbar entry + icon
+    Atom wm_delete_ = 0;
     Visual* visual_ = nullptr;
     int depth_ = 24;
     Colormap cmap_ = 0;
@@ -129,9 +133,58 @@ bool X11Platform::init(std::string& error) {
                                  XC_bottom_right_corner, XC_bottom_left_corner};
     for (int i = 0; i < 10; i++) cursors_[i] = XCreateFontCursor(dpy_, shapes[i]);
 
+    create_taskbar_proxy();
     wake_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     XSync(dpy_, False);
     return true;
+}
+
+// Override-redirect windows are invisible to the window manager, so a tiny
+// managed window with an empty shape represents the app in the taskbar.
+void X11Platform::create_taskbar_proxy() {
+    XSetWindowAttributes attrs{};
+    attrs.colormap = cmap_;
+    attrs.border_pixel = 0;
+    attrs.background_pixel = 0;
+    proxy_ = XCreateWindow(dpy_, root_, 0, 0, 1, 1, 0, depth_, InputOutput, visual_,
+                           CWColormap | CWBorderPixel | CWBackPixel, &attrs);
+    XShapeCombineRectangles(dpy_, proxy_, ShapeBounding, 0, 0, nullptr, 0, ShapeSet, Unsorted);
+    XShapeCombineRectangles(dpy_, proxy_, ShapeInput, 0, 0, nullptr, 0, ShapeSet, Unsorted);
+
+    XClassHint hint{const_cast<char*>("gif-recorder"), const_cast<char*>("gif-recorder")};
+    XSetClassHint(dpy_, proxy_, &hint);
+    XStoreName(dpy_, proxy_, "GIF Recorder");
+    const char* title = "GIF Recorder";
+    XChangeProperty(dpy_, proxy_, XInternAtom(dpy_, "_NET_WM_NAME", False), XInternAtom(dpy_, "UTF8_STRING", False),
+                    8, PropModeReplace, (const unsigned char*)title, (int)strlen(title));
+
+    // no decorations
+    long motif[5] = {2 /* MWM_HINTS_DECORATIONS */, 0, 0, 0, 0};
+    Atom mwm = XInternAtom(dpy_, "_MOTIF_WM_HINTS", False);
+    XChangeProperty(dpy_, proxy_, mwm, mwm, 32, PropModeReplace, (unsigned char*)motif, 5);
+
+    // icon: _NET_WM_ICON wants non-premultiplied ARGB, one `long` per value
+    std::vector<long> icon;
+    for (int size : {32, 48, 64, 128}) {
+        std::vector<uint32_t> px = render_app_icon(size);
+        icon.push_back(size);
+        icon.push_back(size);
+        for (uint32_t p : px) {
+            uint32_t a = p >> 24;
+            if (a && a < 255) {
+                uint32_t r = ((p >> 16 & 0xFF) * 255 + a / 2) / a, g = ((p >> 8 & 0xFF) * 255 + a / 2) / a,
+                         b = ((p & 0xFF) * 255 + a / 2) / a;
+                p = a << 24 | std::min(r, 255u) << 16 | std::min(g, 255u) << 8 | std::min(b, 255u);
+            }
+            icon.push_back((long)p);
+        }
+    }
+    XChangeProperty(dpy_, proxy_, XInternAtom(dpy_, "_NET_WM_ICON", False), XA_CARDINAL, 32, PropModeReplace,
+                    (unsigned char*)icon.data(), (int)icon.size());
+
+    wm_delete_ = XInternAtom(dpy_, "WM_DELETE_WINDOW", False);
+    XSetWMProtocols(dpy_, proxy_, &wm_delete_, 1);
+    XMapWindow(dpy_, proxy_);
 }
 
 X11Platform::~X11Platform() {
@@ -143,6 +196,7 @@ X11Platform::~X11Platform() {
     for (Cursor c : cursors_)
         if (c) XFreeCursor(dpy_, c);
     if (gc_) XFreeGC(dpy_, gc_);
+    if (proxy_) XDestroyWindow(dpy_, proxy_);
     if (win_) XDestroyWindow(dpy_, win_);
     if (cmap_) XFreeColormap(dpy_, cmap_);
     XCloseDisplay(dpy_);
@@ -225,7 +279,11 @@ void X11Platform::handle(XEvent& ev) {
         app_->on_key((int)ev.xkey.keycode - 8, ev.type == KeyPress,
                      (ev.xkey.state & ControlMask) ? keys::ModCtrl : 0);
         break;
+    case ClientMessage:
+        if ((Atom)ev.xclient.data.l[0] == wm_delete_) app_->on_close_requested();
+        break;
     case VisibilityNotify:
+        if (ev.xvisibility.window != win_) break;
         // stay above other windows, but never fight in a tight loop
         if (ev.xvisibility.state != VisibilityUnobscured && now_ms() - last_raise_ > 1000) {
             last_raise_ = now_ms();

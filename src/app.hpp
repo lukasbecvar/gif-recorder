@@ -25,6 +25,7 @@ public:
     void on_pointer_leave() override;
     void on_scroll(double dy) override;
     void on_key(int code, bool pressed, unsigned mods) override;
+    void on_close_requested() override;
     void regions(std::vector<Rect>& paint, std::vector<Rect>& input) override;
     void paint(Canvas& canvas) override;
     CursorKind cursor() const override { return cursor_; }

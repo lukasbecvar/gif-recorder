@@ -2,6 +2,7 @@
 #include "dbus/portal.hpp"
 #include "ui/canvas.hpp"
 #include "ui/font.hpp"
+#include "ui/icon.hpp"
 #include "ui/theme.hpp"
 
 #include <sys/stat.h>
@@ -474,6 +475,8 @@ void App::on_pointer_button(int button, bool is_pressed) {
 }
 
 void App::on_scroll(double) {}
+
+void App::on_close_requested() { request_quit(); }
 
 void App::on_key(int code, bool is_pressed, unsigned mods) {
     if (!is_pressed) return;
@@ -1116,12 +1119,7 @@ void App::build_about(Canvas* c) {
     add_hit(W::AboutClose, 0, btn);
     if (!c) return;
 
-    // little app icon
-    double ix = d.x + w / 2.0 - 32, iy = d.y + 22;
-    c->fill_rounded(RectF(ix, iy, 64, 52), 9, theme::button);
-    c->fill_rounded(RectF(ix + 5, iy + 14, 54, 33), 3, theme::window);
-    c->fill_circle(ix + 11, iy + 7.5, 3, theme::red);
-    c->text(bold(), 14, ix + 32, iy + 31, "GIF", theme::text, Align::Center);
+    paint_app_icon(*c, d.x + w / 2.0 - 34, d.y + 14, 68);
 
     double cx = d.x + w / 2.0;
     c->text(bold(), 18, cx, d.y + 100, "GIF Recorder", theme::text, Align::Center);

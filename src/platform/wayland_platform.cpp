@@ -23,6 +23,8 @@
 #include "protocols/wlr-layer-shell-unstable-v1-client.h"
 #include "protocols/xdg-output-unstable-v1-client.h"
 #include "protocols/xdg-shell-client.h"
+#include "protocols/xdg-toplevel-icon-v1-client.h"
+#include "ui/icon.hpp"
 
 #include <linux/input-event-codes.h>
 #include <poll.h>
@@ -76,6 +78,9 @@ private:
 
     void setup_seat();
     void create_surface();
+    void create_taskbar_proxy();
+    void set_icon(xdg_toplevel* toplevel);
+    bool alloc_buffer(Buffer& b, int w, int h);
     void configure(int w, int h);
     void update_scale();
     void redraw();
@@ -99,6 +104,17 @@ private:
     wp_fractional_scale_manager_v1* fractional_mgr_ = nullptr;
     wp_cursor_shape_manager_v1* cursor_shape_mgr_ = nullptr;
     zxdg_output_manager_v1* xdg_output_mgr_ = nullptr;
+    xdg_toplevel_icon_manager_v1* icon_mgr_ = nullptr;
+    xdg_toplevel_icon_v1* icon_ = nullptr;
+    std::vector<Buffer> icon_buffers_;
+
+    // Layer surfaces never show up in the taskbar, so a tiny invisible
+    // xdg_toplevel represents the app there (title, icon, "Close").
+    wl_surface* proxy_surface_ = nullptr;
+    xdg_surface* proxy_xdg_ = nullptr;
+    xdg_toplevel* proxy_toplevel_ = nullptr;
+    Buffer proxy_buffer_;
+    bool close_requested_ = false;
     std::vector<std::unique_ptr<Output>> outputs_;
 
     wl_surface* surface_ = nullptr;
@@ -210,6 +226,14 @@ void WaylandPlatform::on_global(void* data, wl_registry* reg, uint32_t name, con
     } else if (i == wp_cursor_shape_manager_v1_interface.name) {
         p->cursor_shape_mgr_ =
             (wp_cursor_shape_manager_v1*)wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
+    } else if (i == xdg_toplevel_icon_manager_v1_interface.name) {
+        p->icon_mgr_ = (xdg_toplevel_icon_manager_v1*)wl_registry_bind(reg, name,
+                                                                         &xdg_toplevel_icon_manager_v1_interface, 1);
+        static const xdg_toplevel_icon_manager_v1_listener icon_mgr_listener = {
+            .icon_size = [](void*, xdg_toplevel_icon_manager_v1*, int32_t) {},
+            .done = [](void*, xdg_toplevel_icon_manager_v1*) {},
+        };
+        xdg_toplevel_icon_manager_v1_add_listener(p->icon_mgr_, &icon_mgr_listener, p);
     } else if (i == zxdg_output_manager_v1_interface.name) {
         p->xdg_output_mgr_ = (zxdg_output_manager_v1*)wl_registry_bind(reg, name, &zxdg_output_manager_v1_interface,
                                                                        std::min<uint32_t>(version, 2));
@@ -383,6 +407,13 @@ WaylandPlatform::~WaylandPlatform() {
     if (cursor_theme_) wl_cursor_theme_destroy(cursor_theme_);
     if (viewport_) wp_viewport_destroy(viewport_);
     if (fractional_) wp_fractional_scale_v1_destroy(fractional_);
+    if (proxy_toplevel_) xdg_toplevel_destroy(proxy_toplevel_);
+    if (proxy_xdg_) xdg_surface_destroy(proxy_xdg_);
+    if (proxy_surface_) wl_surface_destroy(proxy_surface_);
+    destroy_buffer(proxy_buffer_);
+    if (icon_) xdg_toplevel_icon_v1_destroy(icon_);
+    for (auto& b : icon_buffers_) destroy_buffer(b);
+    if (icon_mgr_) xdg_toplevel_icon_manager_v1_destroy(icon_mgr_);
     if (layer_surface_) zwlr_layer_surface_v1_destroy(layer_surface_);
     if (xdg_toplevel_) xdg_toplevel_destroy(xdg_toplevel_);
     if (xdg_surface_) xdg_surface_destroy(xdg_surface_);
@@ -472,7 +503,7 @@ void WaylandPlatform::create_surface() {
                     if (w > 0 && h > 0) p->configure(w, h);
                     else if (!p->configured_) p->configure(1280, 720);
                 },
-            .close = [](void* data, xdg_toplevel*) { static_cast<WaylandPlatform*>(data)->closed_ = true; },
+            .close = [](void* data, xdg_toplevel*) { static_cast<WaylandPlatform*>(data)->close_requested_ = true; },
 #ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
             .configure_bounds = [](void*, xdg_toplevel*, int32_t, int32_t) {},
 #endif
@@ -484,8 +515,66 @@ void WaylandPlatform::create_surface() {
         xdg_toplevel_set_title(xdg_toplevel_, "GIF Recorder");
         xdg_toplevel_set_app_id(xdg_toplevel_, "gif-recorder");
         xdg_toplevel_set_fullscreen(xdg_toplevel_, nullptr);
+        set_icon(xdg_toplevel_);
     }
     wl_surface_commit(surface_);
+    create_taskbar_proxy();
+}
+
+void WaylandPlatform::set_icon(xdg_toplevel* toplevel) {
+    if (!icon_mgr_ || !toplevel) return;
+    if (!icon_) {
+        icon_ = xdg_toplevel_icon_manager_v1_create_icon(icon_mgr_);
+        for (int size : {32, 48, 64, 128, 256}) {
+            Buffer b;
+            if (!alloc_buffer(b, size, size)) continue;
+            std::vector<uint32_t> px = render_app_icon(size);
+            memcpy(b.data, px.data(), px.size() * 4);
+            xdg_toplevel_icon_v1_add_buffer(icon_, b.wl, 1);
+            icon_buffers_.push_back(b);
+        }
+    }
+    xdg_toplevel_icon_manager_v1_set_icon(icon_mgr_, toplevel, icon_);
+}
+
+void WaylandPlatform::create_taskbar_proxy() {
+    if (!layer_shell_ || !wm_base_) return;
+    proxy_surface_ = wl_compositor_create_surface(compositor_);
+    wl_region* empty = wl_compositor_create_region(compositor_);
+    wl_surface_set_input_region(proxy_surface_, empty);
+    wl_region_destroy(empty);
+
+    proxy_xdg_ = xdg_wm_base_get_xdg_surface(wm_base_, proxy_surface_);
+    static const xdg_surface_listener proxy_surface_listener = {
+        .configure =
+            [](void* data, xdg_surface* s, uint32_t serial) {
+                auto* p = static_cast<WaylandPlatform*>(data);
+                xdg_surface_ack_configure(s, serial);
+                if (!p->proxy_buffer_.wl && p->alloc_buffer(p->proxy_buffer_, 1, 1)) {
+                    wl_surface_attach(p->proxy_surface_, p->proxy_buffer_.wl, 0, 0);
+                    wl_surface_damage(p->proxy_surface_, 0, 0, 1, 1);
+                }
+                wl_surface_commit(p->proxy_surface_);
+            },
+    };
+    xdg_surface_add_listener(proxy_xdg_, &proxy_surface_listener, this);
+
+    proxy_toplevel_ = xdg_surface_get_toplevel(proxy_xdg_);
+    static const xdg_toplevel_listener proxy_listener = {
+        .configure = [](void*, xdg_toplevel*, int32_t, int32_t, wl_array*) {},
+        .close = [](void* data, xdg_toplevel*) { static_cast<WaylandPlatform*>(data)->close_requested_ = true; },
+#ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
+        .configure_bounds = [](void*, xdg_toplevel*, int32_t, int32_t) {},
+#endif
+#ifdef XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION
+        .wm_capabilities = [](void*, xdg_toplevel*, wl_array*) {},
+#endif
+    };
+    xdg_toplevel_add_listener(proxy_toplevel_, &proxy_listener, this);
+    xdg_toplevel_set_title(proxy_toplevel_, "GIF Recorder");
+    xdg_toplevel_set_app_id(proxy_toplevel_, "gif-recorder");
+    set_icon(proxy_toplevel_);
+    wl_surface_commit(proxy_surface_);
 }
 
 void WaylandPlatform::configure(int w, int h) {
@@ -538,6 +627,32 @@ void WaylandPlatform::destroy_buffer(Buffer& b) {
     b = Buffer{};
 }
 
+bool WaylandPlatform::alloc_buffer(Buffer& b, int w, int h) {
+    size_t stride = (size_t)w * 4, size = stride * h;
+    int fd = memfd_create("gif-recorder-shm", MFD_CLOEXEC);
+    if (fd < 0) return false;
+    if (ftruncate(fd, (off_t)size) != 0) {
+        close(fd);
+        return false;
+    }
+    void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) {
+        close(fd);
+        return false;
+    }
+    wl_shm_pool* pool = wl_shm_create_pool(shm_, fd, (int32_t)size);
+    b.wl = wl_shm_pool_create_buffer(pool, 0, w, h, (int32_t)stride, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    b.data = data;
+    b.size = size;
+    b.width = w;
+    b.height = h;
+    b.busy = false;
+    b.drawn.clear();
+    return true;
+}
+
 Buffer* WaylandPlatform::get_buffer(int w, int h) {
     for (auto& b : buffers_)
         if (!b.busy && b.wl && (b.width != w || b.height != h)) destroy_buffer(b);
@@ -545,27 +660,7 @@ Buffer* WaylandPlatform::get_buffer(int w, int h) {
         if (!b.busy && b.wl) return &b;
     for (auto& b : buffers_) {
         if (b.busy || b.wl) continue;
-        size_t stride = (size_t)w * 4, size = stride * h;
-        int fd = memfd_create("gif-recorder-shm", MFD_CLOEXEC);
-        if (fd < 0) return nullptr;
-        if (ftruncate(fd, (off_t)size) != 0) {
-            close(fd);
-            return nullptr;
-        }
-        void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (data == MAP_FAILED) {
-            close(fd);
-            return nullptr;
-        }
-        wl_shm_pool* pool = wl_shm_create_pool(shm_, fd, (int32_t)size);
-        b.wl = wl_shm_pool_create_buffer(pool, 0, w, h, (int32_t)stride, WL_SHM_FORMAT_ARGB8888);
-        wl_shm_pool_destroy(pool);
-        close(fd);
-        b.data = data;
-        b.size = size;
-        b.width = w;
-        b.height = h;
-        b.drawn.clear();
+        if (!alloc_buffer(b, w, h)) return nullptr;
         wl_buffer_add_listener(b.wl, &buffer_listener, &b);
         return &b;
     }
@@ -706,6 +801,10 @@ void WaylandPlatform::run(AppHandler& app) {
 
     int fd = wl_display_get_fd(display_);
     while (!closed_ && !app.should_quit()) {
+        if (close_requested_) {
+            close_requested_ = false;
+            app.on_close_requested();
+        }
         app.on_tick();
         if (app.should_quit()) break;
         if (dirty_) redraw();

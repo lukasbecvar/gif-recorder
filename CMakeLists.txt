@@ -46,6 +46,7 @@ set(SOURCES
     src/encode/image.cpp
     src/ui/canvas.cpp
     src/ui/font.cpp
+    src/ui/icon.cpp
 )
 
 # Embedded UI font (DejaVu Sans), linked straight into the binary.
@@ -92,6 +93,7 @@ if(GIFREC_WAYLAND)
         "tablet-v2|${TABLET_XML}"
         "xdg-output-unstable-v1|${WP_DIR}/unstable/xdg-output/xdg-output-unstable-v1.xml"
         "wlr-layer-shell-unstable-v1|${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml"
+        "xdg-toplevel-icon-v1|${CMAKE_CURRENT_SOURCE_DIR}/protocols/xdg-toplevel-icon-v1.xml"
     )
     foreach(entry ${PROTOCOLS})
         string(REPLACE "|" ";" parts ${entry})
