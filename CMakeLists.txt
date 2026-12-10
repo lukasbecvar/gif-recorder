@@ -7,6 +7,7 @@ project(gif-recorder
 
 option(GIFREC_WAYLAND "Build the Wayland backend (layer-shell + xdg-desktop-portal/PipeWire)" ON)
 option(GIFREC_X11     "Build the X11 backend (Xlib + XShm + XFixes)" ON)
+option(GIFREC_TESTS   "Build the unit tests" OFF)
 
 if(NOT GIFREC_WAYLAND AND NOT GIFREC_X11)
     message(FATAL_ERROR "At least one of GIFREC_WAYLAND / GIFREC_X11 must be enabled")
@@ -125,6 +126,22 @@ if(GIFREC_X11)
 endif()
 
 # --------------------------------------------------------------------------
+# Tests
+# --------------------------------------------------------------------------
+if(GIFREC_TESTS)
+    enable_testing()
+    add_executable(test_gif
+        tests/test_gif.cpp
+        src/encode/gif_encoder.cpp
+        src/encode/image.cpp
+        src/config.cpp
+        src/util.cpp)
+    target_include_directories(test_gif PRIVATE src)
+    target_link_libraries(test_gif PRIVATE Threads::Threads)
+    add_test(NAME gif_roundtrip COMMAND test_gif)
+endif()
+
+# --------------------------------------------------------------------------
 # Install
 # --------------------------------------------------------------------------
 install(TARGETS gif-recorder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -137,4 +154,5 @@ message(STATUS "gif-recorder ${PROJECT_VERSION}")
 message(STATUS "  Build type : ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Wayland    : ${GIFREC_WAYLAND}")
 message(STATUS "  X11        : ${GIFREC_X11}")
+message(STATUS "  Tests      : ${GIFREC_TESTS}")
 message(STATUS "")

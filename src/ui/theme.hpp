@@ -4,6 +4,7 @@
 
 namespace theme {
 
+inline constexpr Color none = Color{0, 0, 0, 0};
 inline constexpr Color window = Color::rgb(0x2b2b30);
 inline constexpr Color outline = Color::rgb(0x45454d);
 inline constexpr Color inner_edge = Color::rgb(0x18181b);

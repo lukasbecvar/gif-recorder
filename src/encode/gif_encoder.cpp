@@ -299,6 +299,7 @@ public:
         const uint8_t* p = img.data.data();
         for (size_t i = 0; i < cur.size(); i++, p += 4) cur[i] = pack(p[2], p[1], p[0]);
 
+        last_seen_ts_ = img.timestamp_ms;
         if (has_pending_) {
             if (cur == pending_) return true; // identical: just extends the delay
             if (img.timestamp_ms - pending_ts_ < 20) {
@@ -317,7 +318,7 @@ public:
     bool finish(std::string& error) override {
         if (!file_) return false;
         bool ok = true;
-        if (has_pending_) ok = write_frame(pending_, pending_ts_ + default_delay_ms_, error);
+        if (has_pending_) ok = write_frame(pending_, std::max(pending_ts_, last_seen_ts_) + default_delay_ms_, error);
         if (ok) {
             std::vector<uint8_t> trailer = {0x3B};
             ok = write(trailer, error);
@@ -436,6 +437,7 @@ private:
     bool first_ = true;
     bool has_pending_ = false;
     int64_t pending_ts_ = 0;
+    int64_t last_seen_ts_ = 0;
     int64_t written_cs_ = 0;
     std::vector<uint32_t> prev_, pending_, colors_;
     std::vector<uint8_t> indices_, buf_;

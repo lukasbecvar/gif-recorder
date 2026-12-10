@@ -846,13 +846,13 @@ void App::build_header(Canvas* c) {
     if (!compact) c->text(bold(), theme::font_ui, icx + 6 + 8, icy, label, fg);
 
     // --- menu + close (flat)
-    paint_button(c, W::Menu, 0, menu_btn_, Color{}, theme::flat_hover, theme::flat_pressed, 6);
+    paint_button(c, W::Menu, 0, menu_btn_, theme::none, theme::flat_hover, theme::flat_pressed, 6);
     if (popup_ == Popup::MainMenu) c->fill_rounded(menu_btn_, 6, theme::flat_hover);
     Color mc = state_ == State::Idle ? theme::text : theme::text_disabled;
     double mx = menu_btn_.x + menu_btn_.w / 2.0, my = menu_btn_.y + menu_btn_.h / 2.0;
     for (int i = -1; i <= 1; i++) c->line(mx - 7, my + i * 5, mx + 7, my + i * 5, 1.8, mc);
 
-    paint_button(c, W::Close, 0, close_btn_, Color{}, theme::red.alpha(0.85), theme::red_pressed, 16);
+    paint_button(c, W::Close, 0, close_btn_, theme::none, theme::red.alpha(0.85), theme::red_pressed, 16);
     double cx = close_btn_.x + close_btn_.w / 2.0, cy = close_btn_.y + close_btn_.h / 2.0;
     c->line(cx - 5, cy - 5, cx + 5, cy + 5, 1.8, theme::text);
     c->line(cx - 5, cy + 5, cx + 5, cy - 5, 1.8, theme::text);
@@ -908,7 +908,7 @@ void App::menu_item(Canvas* c, W id, int index, const Rect& r, const std::string
                     bool checked, bool enabled) {
     add_hit(id, index, r, enabled);
     if (!c) return;
-    if (enabled) paint_button(c, id, index, r, Color{}, theme::flat_hover, theme::flat_pressed, 6);
+    if (enabled) paint_button(c, id, index, r, theme::none, theme::flat_hover, theme::flat_pressed, 6);
     double cy = r.y + r.h / 2.0;
     Color fg = enabled ? theme::text : theme::text_disabled;
     c->text(regular(), theme::font_ui, r.x + 30, cy, label, fg);
@@ -971,8 +971,8 @@ void App::stepper(Canvas* c, double right, double cy, W dec, W inc, const std::s
     add_hit(inc, 0, ri, can_inc);
     if (!c) return;
     c->fill_rounded(RectF(rd.x, rd.y, bw * 2 + vw, 28), 6, theme::button);
-    if (can_dec) paint_button(c, dec, 0, rd, Color{}, theme::flat_hover, theme::flat_pressed, 6);
-    if (can_inc) paint_button(c, inc, 0, ri, Color{}, theme::flat_hover, theme::flat_pressed, 6);
+    if (can_dec) paint_button(c, dec, 0, rd, theme::none, theme::flat_hover, theme::flat_pressed, 6);
+    if (can_inc) paint_button(c, inc, 0, ri, theme::none, theme::flat_hover, theme::flat_pressed, 6);
     double dcx = rd.x + bw / 2.0, icx = ri.x + bw / 2.0;
     c->line(dcx - 5, cy, dcx + 5, cy, 1.8, can_dec ? theme::text : theme::text_disabled);
     c->line(icx - 5, cy, icx + 5, cy, 1.8, can_inc ? theme::text : theme::text_disabled);
@@ -1002,7 +1002,7 @@ void App::build_preferences(Canvas* c) {
     add_hit(W::PrefClose, 0, close);
     if (c) {
         c->text(bold(), theme::font_title, d.x + pad, d.y + 27, "Preferences", theme::text);
-        paint_button(c, W::PrefClose, 0, close, Color{}, theme::flat_hover, theme::flat_pressed, 14);
+        paint_button(c, W::PrefClose, 0, close, theme::none, theme::flat_hover, theme::flat_pressed, 14);
         double cx = close.x + 14, cy = close.y + 14;
         c->line(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5, 1.6, theme::text);
         c->line(cx - 4.5, cy + 4.5, cx + 4.5, cy - 4.5, 1.6, theme::text);
@@ -1035,7 +1035,7 @@ void App::build_preferences(Canvas* c) {
             add_hit(W::PrefFormat, i, r, enabled);
             if (!c) continue;
             if (config_.format == f) c->fill_rounded(r, 6, theme::blue);
-            else if (enabled) paint_button(c, W::PrefFormat, i, r, Color{}, theme::flat_hover, theme::flat_pressed, 6);
+            else if (enabled) paint_button(c, W::PrefFormat, i, r, theme::none, theme::flat_hover, theme::flat_pressed, 6);
             c->text(regular(), theme::font_ui, r.x + sw / 2.0, cy, format_name(f),
                     enabled ? theme::text : theme::text_disabled, Align::Center);
         }
@@ -1175,7 +1175,7 @@ void App::build_toast(Canvas* c) {
         paint_button(c, W::ToastShow, 0, show, theme::button, theme::button_hover, theme::button_pressed, 6);
         c->text(regular(), theme::font_ui, show.x + show.w / 2.0, cy, "Show", theme::text, Align::Center);
     }
-    paint_button(c, W::ToastClose, 0, close, Color{}, theme::flat_hover, theme::flat_pressed, 14);
+    paint_button(c, W::ToastClose, 0, close, theme::none, theme::flat_hover, theme::flat_pressed, 14);
     double ccx = close.x + 14;
     c->line(ccx - 4, cy - 4, ccx + 4, cy + 4, 1.6, theme::text_dim);
     c->line(ccx - 4, cy + 4, ccx + 4, cy - 4, 1.6, theme::text_dim);
