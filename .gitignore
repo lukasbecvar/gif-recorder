@@ -1,0 +1,9 @@
+/build/
+/dist/
+/.cache/
+compile_commands.json
+*.o
+*.gif
+*.webm
+*.mp4
+*.apng
