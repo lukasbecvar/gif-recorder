@@ -166,6 +166,12 @@ void App::on_capture_ready(bool ok, const std::string& error) {
         recorder_.cancel();
         state_ = State::Idle;
         if (error.find("Cancelled") == std::string::npos) show_toast(error, true);
+        // A remembered screen choice may be the cause (e.g. the wrong monitor
+        // was shared): forget it so the portal asks again next time.
+        if (!config_.restore_token.empty()) {
+            config_.restore_token.clear();
+            save_config();
+        }
         if (quit_after_save_) quit_now_ = true;
         redraw();
         return;
