@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+#
+# Build gif-recorder inside Docker and export the result to ./dist
+#
+#   scripts/build.sh              release build (incremental)
+#   scripts/build.sh --clean      wipe caches first, full rebuild
+#   scripts/build.sh --debug      debug build
+#
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+BUILD_TYPE="Release"
+CLEAN=0
+WITH_WAYLAND=ON
+WITH_X11=ON
+NATIVE=0
+
+usage() {
+    cat <<USAGE
+${C_BOLD}Usage:${C_RESET} scripts/build.sh [options]
+
+${C_BOLD}Options:${C_RESET}
+  -c, --clean        Clean build (drop the compiler cache, rebuild everything)
+  -d, --debug        Debug build (default: Release)
+      --no-wayland   Build without the Wayland backend
+      --no-x11       Build without the X11 backend
+      --native       Build on the host instead of Docker (needs dev packages)
+  -h, --help         Show this help
+
+The binary ends up in ${C_CYAN}dist/gif-recorder${C_RESET}.
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -c|--clean)    CLEAN=1 ;;
+        -d|--debug)    BUILD_TYPE="Debug" ;;
+        --no-wayland)  WITH_WAYLAND=OFF ;;
+        --no-x11)      WITH_X11=OFF ;;
+        --native)      NATIVE=1 ;;
+        -h|--help)     usage; exit 0 ;;
+        *)             usage; fail "Unknown option: $1" ;;
+    esac
+    shift
+done
+
+START=$(date +%s)
+VERSION="$(sed -nE 's/^ *VERSION ([0-9.]+)$/\1/p' "$ROOT_DIR/CMakeLists.txt" | head -n1)"
+MODE="$( ((NATIVE)) && echo native || echo docker )"
+
+banner "gif-recorder build" "version ${VERSION:-?} · ${MODE} · ${BUILD_TYPE}"
+kv "Build type" "$BUILD_TYPE"
+kv "Mode" "$MODE"
+kv "Clean" "$( ((CLEAN)) && echo yes || echo no )"
+kv "Wayland" "$WITH_WAYLAND"
+kv "X11" "$WITH_X11"
+kv "Output" "dist/"
+echo
+
+if (( CLEAN )); then
+    step "Cleaning previous output"
+    rm -rf "$DIST_DIR"
+    ok "removed dist/"
+    if (( NATIVE )); then
+        rm -rf "$BUILD_DIR"
+        ok "removed build/"
+    fi
+    step_done
+fi
+
+mkdir -p "$DIST_DIR"
+rm -rf "$DIST_DIR/root"
+
+if (( NATIVE )); then
+    need cmake
+    GENERATOR=()
+    command -v ninja >/dev/null 2>&1 && GENERATOR=(-G Ninja)
+
+    step "Configuring (CMake)"
+    cmake -S "$ROOT_DIR" -B "$BUILD_DIR" "${GENERATOR[@]}" \
+        -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DGIFREC_WAYLAND="$WITH_WAYLAND" \
+        -DGIFREC_X11="$WITH_X11" >/dev/null
+    step_done
+
+    step "Compiling"
+    cmake --build "$BUILD_DIR" -j"$(nproc)" 2>&1 | sed -u "s/^/    ${C_DIM}│${C_RESET} /"
+    step_done
+
+    step "Staging install tree"
+    DESTDIR="$DIST_DIR/root" cmake --install "$BUILD_DIR" >/dev/null
+    cp "$BUILD_DIR/compile_commands.json" "$DIST_DIR/" 2>/dev/null || true
+    step_done
+else
+    need docker
+    docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
+
+    NO_CACHE=()
+    (( CLEAN )) && NO_CACHE=(--no-cache)
+
+    step "Preparing toolchain image"
+    DOCKER_BUILDKIT=1 docker build "${NO_CACHE[@]}" \
+        --target toolchain \
+        --tag "${IMAGE}:latest" \
+        --progress=quiet \
+        "$ROOT_DIR" >/dev/null
+    ok "image ${IMAGE}:latest"
+    step_done
+
+    step "Compiling in container"
+    LOG="$DIST_DIR/docker-build.log"
+    if ! DOCKER_BUILDKIT=1 docker build \
+            --target artifact \
+            --build-arg BUILD_TYPE="$BUILD_TYPE" \
+            --build-arg WITH_WAYLAND="$WITH_WAYLAND" \
+            --build-arg WITH_X11="$WITH_X11" \
+            --build-arg CLEAN="$CLEAN" \
+            --progress=plain \
+            --output "type=local,dest=$DIST_DIR/root" \
+            "$ROOT_DIR" 2>&1 \
+        | tee "$LOG" \
+        | sed -unE 's/^#[0-9]+ [0-9.]+ (\[ *[0-9]+\/[0-9]+\] .*)$/\1/p; s/^#[0-9]+ [0-9.]+ (.*(error|warning):.*)$/\1/p' \
+        | sed -u "s/^/    ${C_DIM}│${C_RESET} /"
+    then
+        echo
+        warn "last lines of dist/docker-build.log:"
+        tail -n 30 "$LOG" | sed "s/^/    ${C_RED}│${C_RESET} /" >&2
+        fail "Docker build failed"
+    fi
+    ok "full log: dist/docker-build.log"
+    if [[ -f "$DIST_DIR/root/compile_commands.json" ]]; then
+        mv "$DIST_DIR/root/compile_commands.json" "$DIST_DIR/compile_commands.json"
+    fi
+    step_done
+fi
+
+step "Collecting artifacts"
+BIN="$DIST_DIR/root/usr/bin/gif-recorder"
+[[ -x "$BIN" ]] || fail "Binary not found: $BIN"
+cp "$BIN" "$DIST_DIR/gif-recorder"
+SIZE=$(stat -c %s "$DIST_DIR/gif-recorder")
+ok "dist/gif-recorder $(printf '%s(%s)%s' "$C_DIM" "$(human_size "$SIZE")" "$C_RESET")"
+ok "dist/root/ $(printf '%s(install tree: binary, .desktop, icon, docs)%s' "$C_DIM" "$C_RESET")"
+step_done
+
+ELAPSED=$(( $(date +%s) - START ))
+printf '%s%s✔ Build finished in %ss%s\n' "$C_GREEN" "$C_BOLD" "$ELAPSED" "$C_RESET"
+printf '  Run it with: %s./dist/gif-recorder%s\n\n' "$C_CYAN" "$C_RESET"

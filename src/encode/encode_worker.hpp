@@ -1,0 +1,54 @@
+#pragma once
+
+#include "encode/encoder.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+
+// Runs an Encoder on a background thread. Frames are queued from the UI
+// thread while recording; `finish` drains the queue and finalises the file.
+class EncodeWorker {
+public:
+    struct Result {
+        bool ok = false;
+        bool cancelled = false;
+        std::string path;
+        std::string error;
+    };
+    using DoneFn = std::function<void(const Result&)>; // called on the worker thread
+
+    ~EncodeWorker();
+
+    bool start(std::unique_ptr<Encoder> encoder, const std::string& path, int w, int h, int fps,
+               std::string& error);
+    void push(Image frame);
+    void finish(DoneFn done);
+    void cancel();
+    void join(); // after the done callback fired
+
+    bool running() const { return thread_.joinable(); }
+    int frames_pushed() const { return pushed_; }
+    int frames_done() const { return done_; }
+    int frames_dropped() const { return dropped_; }
+
+private:
+    void run();
+
+    std::unique_ptr<Encoder> encoder_;
+    std::string path_, tmp_path_;
+    int width_ = 0, height_ = 0;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<Image> queue_;
+    size_t queued_bytes_ = 0;
+    bool finishing_ = false;
+    bool cancelled_ = false;
+    DoneFn done_fn_;
+    std::atomic<int> pushed_{0}, done_{0}, dropped_{0};
+};

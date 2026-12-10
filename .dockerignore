@@ -1,0 +1,8 @@
+.git
+build
+dist
+.cache
+*.gif
+*.webm
+*.mp4
+*.apng

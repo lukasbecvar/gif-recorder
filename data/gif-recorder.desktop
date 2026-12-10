@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=GIF Recorder
+GenericName=Screen Recorder
+Comment=Record short animated GIFs of your screen
+Exec=gif-recorder
+Icon=gif-recorder
+Terminal=false
+Categories=AudioVideo;Video;Recorder;Utility;
+Keywords=gif;screencast;recorder;capture;wayland;
+StartupNotify=false
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Start / Stop Recording
+Exec=gif-recorder --toggle

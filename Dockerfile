@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1
+#
+# gif-recorder build container.
+#
+#   docker build --target artifact --output type=local,dest=dist .
+#
+# Builds on an older LTS base on purpose: the resulting binary links against
+# an older glibc and therefore runs on current distributions as well.
+
+ARG BASE_IMAGE=ubuntu:24.04
+
+# ---------------------------------------------------------------------------
+# toolchain: compilers + development headers (cached between builds)
+# ---------------------------------------------------------------------------
+FROM ${BASE_IMAGE} AS toolchain
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        ninja-build \
+        pkg-config \
+        libwayland-dev \
+        libwayland-bin \
+        wayland-protocols \
+        libpipewire-0.3-dev \
+        libdbus-1-dev \
+        libx11-dev \
+        libxext-dev \
+        libxfixes-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
+# build: configure, compile and stage the install tree into /out
+# ---------------------------------------------------------------------------
+FROM toolchain AS build
+
+ARG BUILD_TYPE=Release
+ARG WITH_WAYLAND=ON
+ARG WITH_X11=ON
+ARG CLEAN=0
+
+WORKDIR /src
+COPY . .
+
+RUN --mount=type=cache,id=gif-recorder-build,target=/build \
+    set -e; \
+    if [ "${CLEAN}" = "1" ]; then rm -rf /build/* /build/.[!.]* 2>/dev/null || true; fi; \
+    cmake -S /src -B /build -G Ninja \
+        -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DGIFREC_WAYLAND=${WITH_WAYLAND} \
+        -DGIFREC_X11=${WITH_X11}; \
+    cmake --build /build; \
+    DESTDIR=/out cmake --install /build; \
+    cp /build/compile_commands.json /out/compile_commands.json
+
+# ---------------------------------------------------------------------------
+# artifact: just the files, exported to the host with --output
+# ---------------------------------------------------------------------------
+FROM scratch AS artifact
+COPY --from=build /out/ /
