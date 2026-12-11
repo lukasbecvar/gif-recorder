@@ -24,7 +24,10 @@ class Capture
         // called exactly once, from any thread
         using ReadyFn = std::function<void(bool ok, const std::string &error)>;
 
+        Capture() = default;
         virtual ~Capture() = default;
+        Capture(const Capture &) = delete;
+        Capture &operator=(const Capture &) = delete;
         virtual void start(const CaptureTarget &target, ReadyFn ready) = 0;
 
         // copies the most recent frame; returns false if none arrived yet

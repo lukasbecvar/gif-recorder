@@ -34,7 +34,10 @@ namespace keys
 class AppHandler
 {
     public:
+        AppHandler() = default;
         virtual ~AppHandler() = default;
+        AppHandler(const AppHandler &) = delete;
+        AppHandler &operator=(const AppHandler &) = delete;
         virtual void on_configure(int width, int height) = 0; // overlay size, logical px
         virtual void on_pointer_motion(double x, double y) = 0;
         virtual void on_pointer_button(int button, bool pressed) = 0; // 1 left, 2 middle, 3 right
@@ -64,7 +67,10 @@ struct OutputInfo
 class Platform
 {
     public:
+        Platform() = default;
         virtual ~Platform() = default;
+        Platform(const Platform &) = delete;
+        Platform &operator=(const Platform &) = delete;
         virtual const char *name() const = 0;
         virtual bool init(std::string &error) = 0;
         virtual void run(AppHandler &app) = 0;
@@ -74,9 +80,9 @@ class Platform
         virtual std::unique_ptr<Capture> make_capture() = 0;
 };
 
-#ifdef GIFREC_HAVE_WAYLAND
+#ifdef ENABLE_WAYLAND
 std::unique_ptr<Platform> make_wayland_platform();
 #endif
-#ifdef GIFREC_HAVE_X11
+#ifdef ENABLE_X11
 std::unique_ptr<Platform> make_x11_platform();
 #endif

@@ -54,10 +54,10 @@ RUN --mount=type=cache,id=gif-recorder-build,target=/build \
     cmake -S /src -B /build -G Ninja \
         -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DGIFREC_WAYLAND=${WITH_WAYLAND} \
-        -DGIFREC_X11=${WITH_X11} \
+        -DENABLE_WAYLAND=${WITH_WAYLAND} \
+        -DENABLE_X11=${WITH_X11} \
         ${VERSION:+-DGIFREC_VERSION=${VERSION}}; \
-    cmake --build /build; \
+    nice -n 19 cmake --build /build -j2; \
     DESTDIR=/out cmake --install /build; \
     cp /build/compile_commands.json /out/compile_commands.json; \
     if [ "${PACKAGE}" = "1" ]; then \
@@ -75,8 +75,8 @@ WORKDIR /src
 COPY . .
 
 RUN --mount=type=cache,id=gif-recorder-test,target=/build \
-    cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGIFREC_TESTS=ON \
- && cmake --build /build \
+    cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENABLE_TESTS=ON \
+ && nice -n 19 cmake --build /build -j2 \
  && ctest --test-dir /build --output-on-failure
 
 # ---------------------------------------------------------------------------

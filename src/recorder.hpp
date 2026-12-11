@@ -17,6 +17,8 @@ class Recorder
 
         explicit Recorder(MainQueue &queue): queue_(queue) {}
         ~Recorder();
+        Recorder(const Recorder &) = delete;
+        Recorder &operator=(const Recorder &) = delete;
 
         // starts the capture backend; `ready` runs on the UI thread
         void prepare(std::unique_ptr<Capture> capture, const CaptureTarget &target, ReadyFn ready);

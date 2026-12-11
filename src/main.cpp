@@ -59,13 +59,13 @@ namespace
         for (const auto &name : order)
         {
             std::unique_ptr<Platform> p;
-#ifdef GIFREC_HAVE_WAYLAND
+#ifdef ENABLE_WAYLAND
             if (name == "wayland")
             {
                 p = make_wayland_platform();
             }
 #endif
-#ifdef GIFREC_HAVE_X11
+#ifdef ENABLE_X11
             if (name == "x11")
             {
                 p = make_x11_platform();

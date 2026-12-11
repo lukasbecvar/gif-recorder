@@ -10,6 +10,8 @@
 
 %{!?app_version: %global app_version 1.1.0}
 %global debug_package %{nil}
+# shared build machine: at most two compile jobs
+%global _smp_ncpus_max 2
 
 Name:           gif-recorder
 Version:        %{lua: print((rpm.expand("%{app_version}"):gsub("-", "~")))}

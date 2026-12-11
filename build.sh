@@ -109,13 +109,13 @@ if (( NATIVE )); then
     cmake -S "$ROOT_DIR" -B "$BUILD_DIR" "${GENERATOR[@]}" \
         -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DGIFREC_WAYLAND="$WITH_WAYLAND" \
-        -DGIFREC_X11="$WITH_X11" \
+        -DENABLE_WAYLAND="$WITH_WAYLAND" \
+        -DENABLE_X11="$WITH_X11" \
         -DGIFREC_VERSION="$VERSION" >/dev/null
     step_done
 
     step "Compiling"
-    cmake --build "$BUILD_DIR" -j"$(nproc)" 2>&1 | sed -u "s/^/    ${C_DIM}│${C_RESET} /"
+    nice -n 19 cmake --build "$BUILD_DIR" -j2 2>&1 | sed -u "s/^/    ${C_DIM}│${C_RESET} /"
     step_done
 
     step "Staging install tree"

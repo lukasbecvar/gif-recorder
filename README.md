@@ -138,9 +138,9 @@ sudo cmake --install build
 
 | CMake option | Default | |
 |---|---|---|
-| `GIFREC_WAYLAND` | `ON` | Wayland backend (needs wayland-client, wayland-protocols ≥ 1.32, PipeWire) |
-| `GIFREC_X11` | `ON` | X11 backend (needs Xlib, Xext, Xfixes) |
-| `GIFREC_TESTS` | `OFF` | Unit tests (`ctest`) |
+| `ENABLE_WAYLAND` | `ON` | Wayland backend (needs wayland-client, wayland-protocols ≥ 1.32, PipeWire) |
+| `ENABLE_X11` | `ON` | X11 backend (needs Xlib, Xext, Xfixes) |
+| `ENABLE_TESTS` | `OFF` | Unit tests (`ctest`) |
 
 ### Runtime requirements
 

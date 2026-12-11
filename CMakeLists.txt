@@ -5,15 +5,15 @@ project(gif-recorder
     DESCRIPTION "Simple animated GIF screen recorder for Wayland and X11"
     LANGUAGES C CXX ASM)
 
-option(GIFREC_WAYLAND "Build the Wayland backend (layer-shell + xdg-desktop-portal/PipeWire)" ON)
-option(GIFREC_X11     "Build the X11 backend (Xlib + XShm + XFixes)" ON)
-option(GIFREC_TESTS   "Build the unit tests" OFF)
+option(ENABLE_WAYLAND "Build the Wayland backend (layer-shell + xdg-desktop-portal/PipeWire)" ON)
+option(ENABLE_X11 "Build the X11 backend (Xlib + XShm + XFixes)" ON)
+option(ENABLE_TESTS "Build the unit tests" OFF)
 
 # Version shown in the app and used for packages (CI sets it from the git tag)
 set(GIFREC_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string of the build")
 
-if(NOT GIFREC_WAYLAND AND NOT GIFREC_X11)
-    message(FATAL_ERROR "At least one of GIFREC_WAYLAND / GIFREC_X11 must be enabled")
+if(NOT ENABLE_WAYLAND AND NOT ENABLE_X11)
+    message(FATAL_ERROR "At least one of ENABLE_WAYLAND / ENABLE_X11 must be enabled")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -66,12 +66,12 @@ target_link_libraries(gif-recorder PRIVATE PkgConfig::DBUS Threads::Threads)
 target_compile_definitions(gif-recorder PRIVATE
     GIFREC_VERSION="${GIFREC_VERSION}")
 target_compile_options(gif-recorder PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-missing-field-initializers>)
+    $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic -Wshadow -Wno-missing-field-initializers>)
 
 # --------------------------------------------------------------------------
 # Wayland backend
 # --------------------------------------------------------------------------
-if(GIFREC_WAYLAND)
+if(ENABLE_WAYLAND)
     pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client wayland-cursor)
     pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
     pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols>=1.32)
@@ -114,26 +114,26 @@ if(GIFREC_WAYLAND)
     target_sources(gif-recorder PRIVATE
         src/platform/wayland_platform.cpp
         src/capture/portal_capture.cpp)
-    target_compile_definitions(gif-recorder PRIVATE GIFREC_HAVE_WAYLAND=1)
+    target_compile_definitions(gif-recorder PRIVATE ENABLE_WAYLAND)
     target_link_libraries(gif-recorder PRIVATE PkgConfig::WAYLAND PkgConfig::PIPEWIRE)
 endif()
 
 # --------------------------------------------------------------------------
 # X11 backend
 # --------------------------------------------------------------------------
-if(GIFREC_X11)
+if(ENABLE_X11)
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11 xext xfixes)
     target_sources(gif-recorder PRIVATE
         src/platform/x11_platform.cpp
         src/capture/x11_capture.cpp)
-    target_compile_definitions(gif-recorder PRIVATE GIFREC_HAVE_X11=1)
+    target_compile_definitions(gif-recorder PRIVATE ENABLE_X11)
     target_link_libraries(gif-recorder PRIVATE PkgConfig::X11)
 endif()
 
 # --------------------------------------------------------------------------
 # Tests
 # --------------------------------------------------------------------------
-if(GIFREC_TESTS)
+if(ENABLE_TESTS)
     enable_testing()
     add_executable(test_gif
         tests/test_gif.cpp
@@ -143,6 +143,7 @@ if(GIFREC_TESTS)
         src/util.cpp)
     target_include_directories(test_gif PRIVATE src)
     target_link_libraries(test_gif PRIVATE Threads::Threads)
+    target_compile_options(test_gif PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wno-missing-field-initializers)
     add_test(NAME gif_roundtrip COMMAND test_gif)
 endif()
 
@@ -174,7 +175,7 @@ include(CPack)
 message(STATUS "")
 message(STATUS "gif-recorder ${GIFREC_VERSION}")
 message(STATUS "  Build type : ${CMAKE_BUILD_TYPE}")
-message(STATUS "  Wayland    : ${GIFREC_WAYLAND}")
-message(STATUS "  X11        : ${GIFREC_X11}")
-message(STATUS "  Tests      : ${GIFREC_TESTS}")
+message(STATUS "  Wayland    : ${ENABLE_WAYLAND}")
+message(STATUS "  X11        : ${ENABLE_X11}")
+message(STATUS "  Tests      : ${ENABLE_TESTS}")
 message(STATUS "")

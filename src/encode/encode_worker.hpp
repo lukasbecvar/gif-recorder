@@ -22,7 +22,10 @@ class EncodeWorker
         };
         using DoneFn = std::function<void(const Result &)>; // called on the worker thread
 
+        EncodeWorker() = default;
         ~EncodeWorker();
+        EncodeWorker(const EncodeWorker &) = delete;
+        EncodeWorker &operator=(const EncodeWorker &) = delete;
 
         bool start(std::unique_ptr<Encoder> encoder, const std::string &path, int w, int h, int fps, std::string &error);
         void push(Image frame);

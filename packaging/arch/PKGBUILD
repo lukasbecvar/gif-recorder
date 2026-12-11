@@ -28,7 +28,7 @@ build() {
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DGIFREC_VERSION="$_version"
-    cmake --build build
+    nice -n 19 cmake --build build -j2
 }
 
 package() {

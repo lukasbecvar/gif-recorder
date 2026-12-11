@@ -11,7 +11,10 @@
 class ControlServer
 {
     public:
+        ControlServer() = default;
         ~ControlServer();
+        ControlServer(const ControlServer &) = delete;
+        ControlServer &operator=(const ControlServer &) = delete;
         // `handler` runs on the UI thread (posted through `queue`)
         bool start(MainQueue &queue, std::function<void(const std::string &)> handler);
         void stop();

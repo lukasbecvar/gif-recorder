@@ -8,7 +8,10 @@
 class Encoder
 {
     public:
+        Encoder() = default;
         virtual ~Encoder() = default;
+        Encoder(const Encoder &) = delete;
+        Encoder &operator=(const Encoder &) = delete;
         virtual bool open(const std::string &path, int width, int height, int fps, std::string &error) = 0;
         virtual bool add_frame(const Image &frame, std::string &error) = 0;
         virtual bool finish(std::string &error) = 0;
