@@ -8,7 +8,7 @@
 # '-' in Version, so it is turned into '~' (1.2.0-rc1 -> 1.2.0~rc1, which also
 # sorts before 1.2.0).
 
-%{!?app_version: %global app_version 0.1.0}
+%{!?app_version: %global app_version 1.1.0}
 %global debug_package %{nil}
 
 Name:           gif-recorder

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(gif-recorder
-    VERSION 0.1.0
+    VERSION 1.1.0
     DESCRIPTION "Simple animated GIF screen recorder for Wayland and X11"
     LANGUAGES C CXX ASM)
 
