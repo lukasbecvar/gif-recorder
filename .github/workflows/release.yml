@@ -1,7 +1,8 @@
 name: Release
 
-# When a GitHub release is published (tag like v1.2.0), build the Debian
-# package with that version and attach it to the release.
+# When a GitHub release is published (tag like v1.2.0), build the Debian,
+# RPM (Fedora) and Arch Linux packages with that version and attach them to
+# the release.
 on:
   release:
     types: [published]
@@ -15,9 +16,11 @@ permissions:
   contents: write
 
 jobs:
-  deb:
-    name: Debian package
+  prepare:
+    name: Version and tests
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,23 +42,61 @@ jobs:
       - name: Run unit tests
         run: ./test.sh
 
-      - name: Build .deb
-        run: ./build.sh --clean --deb --version "${{ steps.version.outputs.version }}"
+  package:
+    name: ${{ matrix.name }} package
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian
+            flag: --deb
+            pattern: "*.deb"
+            check: |
+              dpkg-deb --info dist/*.deb
+              dpkg-deb --contents dist/*.deb
+          - name: RPM
+            flag: --rpm
+            pattern: "*.rpm"
+            check: |
+              command -v rpm >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq rpm; }
+              rpm -qpi dist/*.rpm
+              rpm -qpl dist/*.rpm
+          - name: Arch
+            flag: --arch
+            pattern: "*.pkg.tar.zst"
+            check: |
+              tar --zstd -xOf dist/*.pkg.tar.zst .PKGINFO
+              tar --zstd -tf dist/*.pkg.tar.zst
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build package
+        run: ./build.sh --clean ${{ matrix.flag }} --version "$VERSION"
 
       - name: Check package
-        run: |
-          deb=$(ls dist/*.deb)
-          dpkg-deb --info "$deb"
-          dpkg-deb --contents "$deb"
+        run: ${{ matrix.check }}
 
       - name: Attach to release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/*.deb --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/${{ matrix.pattern }} --clobber
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gif-recorder-deb-${{ steps.version.outputs.version }}
-          path: dist/*.deb
+          name: gif-recorder-${{ matrix.name }}-${{ needs.prepare.outputs.version }}
+          path: dist/${{ matrix.pattern }}
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.name }}-${{ needs.prepare.outputs.version }}
+          path: dist/*.log
+          if-no-files-found: ignore

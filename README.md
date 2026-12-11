@@ -54,6 +54,9 @@ The four scripts in the project root cover everything:
 ./build.sh --clean          # clean build from scratch
 ./build.sh --debug          # debug build
 ./build.sh --deb            # also build a Debian package  ->  dist/*.deb
+./build.sh --rpm            # also build an RPM (Fedora)   ->  dist/*.rpm
+./build.sh --arch           # also build an Arch package   ->  dist/*.pkg.tar.zst
+./build.sh --packages       # all three packages
 ./test.sh                   # build + run the unit tests
 ./clean.sh                  # remove dist/ and build/
 ./clean.sh --all            # ... and the Docker image + compiler cache
@@ -70,6 +73,10 @@ runs on newer distributions. You get:
 ```
 dist/gif-recorder                  the program
 dist/gif-recorder_<ver>_amd64.deb  Debian/Ubuntu package (with --deb)
+dist/gif-recorder-<ver>-1.fcNN.x86_64.rpm
+                                   Fedora package (with --rpm)
+dist/gif-recorder-<ver>-1-x86_64.pkg.tar.zst
+                                   Arch Linux package (with --arch)
 dist/root/usr/...                  install tree (binary, .desktop file, icon, docs)
 dist/docker-build.log              full compiler output
 ```
@@ -81,6 +88,21 @@ dependencies are detected automatically:
 sudo apt install ./dist/gif-recorder_*_amd64.deb
 ```
 
+The `.rpm` and the Arch package are not repackaged from the Ubuntu binary.
+Each is compiled in its own container on that distribution (`fedora:latest`
+and `archlinux:base-devel`), from `packaging/rpm/gif-recorder.spec` and
+`packaging/arch/PKGBUILD`. The `.rpm` therefore targets the current Fedora
+release, and the Arch package targets current Arch (and Arch-based distros
+like Manjaro or EndeavourOS, as long as they are up to date):
+
+```bash
+sudo dnf install ./dist/gif-recorder-*.rpm
+sudo pacman -U ./dist/gif-recorder-*.pkg.tar.zst
+```
+
+Package versions can't contain `-`, so a version like `1.2.0-rc1` becomes
+`1.2.0~rc1` in the RPM and `1.2.0_rc1` in the Arch package.
+
 ### Continuous integration
 
 GitHub Actions workflows live in `.github/workflows/`:
@@ -88,10 +110,10 @@ GitHub Actions workflows live in `.github/workflows/`:
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yml` | every push and pull request | `./test.sh` + `./build.sh`; the binary is uploaded as an artifact |
-| `release.yml` | a GitHub release is published | runs the tests, builds the `.deb` with the version from the tag (`v1.2.0` → `1.2.0`) and attaches it to the release |
+| `release.yml` | a GitHub release is published | runs the tests, builds the `.deb`, `.rpm` and Arch package with the version from the tag (`v1.2.0` → `1.2.0`) in parallel and attaches them to the release |
 
 `release.yml` can also be started by hand (*Actions → Release → Run workflow*)
-with a version number. The package is then only uploaded as an artifact.
+with a version number. The packages are then only uploaded as artifacts.
 
 ### Native build
 
@@ -213,7 +235,8 @@ tests/                   GIF round-trip test with an independent decoder
 build.sh test.sh         build and test scripts (Docker)
 clean.sh start.sh        cleanup, build-if-needed + run
 scripts/lib/             shared helpers for the scripts
-.github/workflows/       CI (tests on push) and release (.deb) workflows
+.github/workflows/       CI (tests on push) and release (.deb, .rpm, Arch) workflows
+packaging/               RPM spec and Arch PKGBUILD, each with its build Dockerfile
 protocols/               wlr-layer-shell protocol XML
 third_party/stb/         stb_truetype
 assets/fonts/            DejaVu Sans (embedded into the binary)

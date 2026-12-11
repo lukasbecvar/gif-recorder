@@ -5,6 +5,7 @@
 #   ./build.sh              release build (incremental)
 #   ./build.sh --clean      wipe caches first, full rebuild
 #   ./build.sh --debug      debug build
+#   ./build.sh --deb --rpm --arch   also build distribution packages
 #
 
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/common.sh"
@@ -15,6 +16,8 @@ WITH_WAYLAND=ON
 WITH_X11=ON
 NATIVE=0
 PACKAGE=0
+RPM=0
+ARCH_PKG=0
 VERSION_OVERRIDE=""
 
 usage() {
@@ -27,6 +30,9 @@ ${C_BOLD}Options:${C_RESET}
       --no-wayland   Build without the Wayland backend
       --no-x11       Build without the X11 backend
       --deb          Also build a Debian package (dist/*.deb)
+      --rpm          Also build an RPM package on Fedora (dist/*.rpm)
+      --arch         Also build an Arch Linux package (dist/*.pkg.tar.zst)
+      --packages     Same as --deb --rpm --arch
       --version VER  Override the version (e.g. 1.2.0, used by CI releases)
       --native       Build on the host instead of Docker (needs dev packages)
   -h, --help         Show this help
@@ -43,6 +49,9 @@ while [[ $# -gt 0 ]]; do
         --no-x11)      WITH_X11=OFF ;;
         --native)      NATIVE=1 ;;
         --deb)         PACKAGE=1 ;;
+        --rpm)         RPM=1 ;;
+        --arch)        ARCH_PKG=1 ;;
+        --packages)    PACKAGE=1; RPM=1; ARCH_PKG=1 ;;
         --version)     [[ $# -ge 2 ]] || fail "--version needs a value"; VERSION_OVERRIDE="$2"; shift ;;
         --version=*)   VERSION_OVERRIDE="${1#*=}" ;;
         -h|--help)     usage; exit 0 ;;
@@ -58,6 +67,13 @@ if [[ -n "$VERSION_OVERRIDE" ]]; then
     VERSION="$VERSION_OVERRIDE"
 fi
 MODE="$( ((NATIVE)) && echo native || echo docker )"
+if (( NATIVE && (RPM || ARCH_PKG) )); then
+    fail "--rpm and --arch are built in Docker and cannot be combined with --native"
+fi
+PACKAGES=()
+(( PACKAGE )) && PACKAGES+=(.deb)
+(( RPM )) && PACKAGES+=(.rpm)
+(( ARCH_PKG )) && PACKAGES+=(.pkg.tar.zst)
 
 banner "gif-recorder build" "version ${VERSION:-?} · ${MODE} · ${BUILD_TYPE}"
 kv "Build type" "$BUILD_TYPE"
@@ -66,7 +82,7 @@ kv "Clean" "$( ((CLEAN)) && echo yes || echo no )"
 kv "Wayland" "$WITH_WAYLAND"
 kv "X11" "$WITH_X11"
 kv "Version" "$VERSION"
-kv "Package" "$( ((PACKAGE)) && echo ".deb" || echo none )"
+kv "Packages" "$( ((${#PACKAGES[@]})) && echo "${PACKAGES[*]}" || echo none )"
 kv "Output" "dist/"
 echo
 
@@ -176,6 +192,43 @@ fi
 rm -rf "$DIST_DIR/root/packages"
 ok "dist/root/ $(printf '%s(install tree: binary, .desktop, icon, docs)%s' "$C_DIM" "$C_RESET")"
 step_done
+
+# Build a distribution package in its own container.
+#   $1 = label, $2 = Dockerfile (relative to the project root)
+build_distro_package() {
+    local label="$1" dockerfile="$2"
+    local out="$DIST_DIR/.pkg-$label" log="$DIST_DIR/docker-$label.log"
+    step "Building $label package"
+    rm -rf "$out"
+    if ! DOCKER_BUILDKIT=1 docker build \
+            --file "$ROOT_DIR/$dockerfile" \
+            --target artifact \
+            --build-arg VERSION="$VERSION" \
+            ${NO_CACHE[@]+"${NO_CACHE[@]}"} \
+            --progress=plain \
+            --output "type=local,dest=$out" \
+            "$ROOT_DIR" >"$log" 2>&1
+    then
+        warn "last lines of dist/$(basename "$log"):"
+        tail -n 30 "$log" | sed "s/^/    ${C_RED}│${C_RESET} /" >&2
+        fail "$label package build failed"
+    fi
+    local f found=0
+    for f in "$out"/*; do
+        [[ -f "$f" ]] || continue
+        mv -f "$f" "$DIST_DIR/"
+        found=1
+        ok "dist/$(basename "$f") $(printf '%s(%s)%s' "$C_DIM" "$(human_size "$(stat -c %s "$DIST_DIR/$(basename "$f")")")" "$C_RESET")"
+    done
+    rm -rf "$out"
+    (( found )) || fail "No $label package was produced"
+    ok "full log: dist/$(basename "$log")"
+    step_done
+}
+
+rm -f "$DIST_DIR"/*.rpm "$DIST_DIR"/*.pkg.tar.zst
+(( RPM )) && build_distro_package rpm packaging/rpm/Dockerfile
+(( ARCH_PKG )) && build_distro_package arch packaging/arch/Dockerfile
 
 ELAPSED=$(( $(date +%s) - START ))
 printf '%s%s✔ Build finished in %ss%s\n' "$C_GREEN" "$C_BOLD" "$ELAPSED" "$C_RESET"

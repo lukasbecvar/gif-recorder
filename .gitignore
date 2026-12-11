@@ -7,3 +7,7 @@ compile_commands.json
 *.webm
 *.mp4
 *.apng
+/packaging/arch/src/
+/packaging/arch/pkg/
+*.pkg.tar.zst
+*.rpm

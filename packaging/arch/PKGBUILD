@@ -1,0 +1,38 @@
+# Arch Linux package. Built by packaging/arch/Dockerfile straight from the
+# checked-out sources (no source download):
+#
+#   GIFREC_SRC=/path/to/gif-recorder GIFREC_VERSION=1.2.0 makepkg -f
+#
+# pkgver may not contain '-', so 1.2.0-rc1 becomes 1.2.0_rc1.
+
+_version="${GIFREC_VERSION:-0.1.0}"
+_srcroot="${GIFREC_SRC:-$startdir/../..}"
+
+pkgname=gif-recorder
+pkgver="${_version//-/_}"
+pkgrel=1
+pkgdesc="Animated GIF screen recorder for Wayland and X11"
+arch=('x86_64')
+url="https://github.com/lukasbecvar/gif-recorder"
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'dbus' 'wayland' 'libpipewire' 'libx11' 'libxext' 'libxfixes')
+makedepends=('cmake' 'ninja' 'pkgconf' 'wayland-protocols')
+options=('!debug')
+optdepends=(
+    'xdg-desktop-portal: screen capture on Wayland (plus -kde, -gnome, -wlr or -hyprland)'
+    'ffmpeg: APNG, WebM and MP4 output'
+)
+
+build() {
+    cmake -S "$_srcroot" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DGIFREC_VERSION="$_version"
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    rm -f "$pkgdir/usr/share/doc/$pkgname/LICENSE"
+    install -Dm644 "$_srcroot/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
