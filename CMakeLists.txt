@@ -153,7 +153,7 @@ endif()
 install(TARGETS gif-recorder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/gif-recorder.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/gif-recorder.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES LICENSE README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES LICENSE README.MD DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 # --------------------------------------------------------------------------
 # Debian package (cpack -G DEB)

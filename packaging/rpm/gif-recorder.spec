@@ -56,7 +56,7 @@ rm -f %{buildroot}%{_docdir}/%{name}/LICENSE
 
 %files
 %license LICENSE
-%doc README.md
+%doc README.MD
 %{_bindir}/gif-recorder
 %{_datadir}/applications/gif-recorder.desktop
 %{_datadir}/icons/hicolor/scalable/apps/gif-recorder.svg
