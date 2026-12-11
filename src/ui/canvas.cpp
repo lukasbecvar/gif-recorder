@@ -1,6 +1,5 @@
 #include "ui/canvas.hpp"
 #include "ui/font.hpp"
-
 #include <cmath>
 #include <cstring>
 
@@ -8,7 +7,7 @@ Color Color::mix(Color a, Color b, double t)
 {
     auto l = [t](uint8_t x, uint8_t y)
     {
-        return (uint8_t)std::lround(x + (y - x) * t);
+        return uint8_t(std::lround(x + (y - x) * t));
     };
     return {l(a.r, b.r), l(a.g, b.g), l(a.b, b.b), l(a.a, b.a)};
 }
@@ -28,7 +27,7 @@ void Canvas::reset_clip()
 
 inline void Canvas::blend(uint32_t *dst, Color c, double coverage)
 {
-    uint32_t a = (uint32_t)std::lround(c.a * coverage);
+    uint32_t a = uint32_t(std::lround(c.a * coverage));
     if (a == 0)
     {
         return;
@@ -49,19 +48,18 @@ inline void Canvas::blend(uint32_t *dst, Color c, double coverage)
     *dst = (da << 24) | (dr << 16) | (dg << 8) | db;
 }
 
-// rasterises a shape given by a signed distance function in physical pixels.
-// (x0,y0)-(x1,y1) is the physical bounding box
+// rasterises a signed distance function over the physical box (x0,y0)-(x1,y1)
 template <class Sdf> void Canvas::raster(double x0, double y0, double x1, double y1, Color c, Sdf &&sdf)
 {
-    int ix0 = std::max(clip_.x, (int)std::floor(x0) - 1);
-    int iy0 = std::max(clip_.y, (int)std::floor(y0) - 1);
-    int ix1 = std::min(clip_.right(), (int)std::ceil(x1) + 1);
-    int iy1 = std::min(clip_.bottom(), (int)std::ceil(y1) + 1);
-    for (int y = iy0; y < iy1; y++)
+    int ix0 = std::max(clip_.x, int(std::floor(x0)) - 1);
+    int iy0 = std::max(clip_.y, int(std::floor(y0)) - 1);
+    int ix1 = std::min(clip_.right(), int(std::ceil(x1)) + 1);
+    int iy1 = std::min(clip_.bottom(), int(std::ceil(y1)) + 1);
+    for (int y = iy0; y < iy1; ++y)
     {
-        uint32_t *row = px_ + (size_t)y * stride_;
+        uint32_t *row = px_ + size_t(y) * stride_;
         double py = y + 0.5;
-        for (int x = ix0; x < ix1; x++)
+        for (int x = ix0; x < ix1; ++x)
         {
             double d = sdf(x + 0.5, py);
             double cov = 0.5 - d;
@@ -85,8 +83,10 @@ void Canvas::clear(const Rect &r)
     {
         return;
     }
-    for (int y = phys.y; y < phys.bottom(); y++)
-        memset(px_ + (size_t)y * stride_ + phys.x, 0, (size_t)phys.w * 4);
+    for (int y = phys.y; y < phys.bottom(); ++y)
+    {
+        memset(px_ + size_t(y) * stride_ + phys.x, 0, size_t(phys.w) * 4);
+    }
 }
 
 void Canvas::fill_rect(const RectF &r, Color c)
@@ -100,13 +100,16 @@ void Canvas::fill_rect(const RectF &r, Color c)
     });
 }
 
-static inline double rounded_box_sdf(double px, double py, double cx, double cy, double hw, double hh, double tl, double tr, double br, double bl)
+namespace
 {
-    double rx = px - cx, ry = py - cy;
-    double r = rx > 0 ? (ry > 0 ? br : tr) : (ry > 0 ? bl : tl);
-    double qx = std::fabs(rx) - hw + r, qy = std::fabs(ry) - hh + r;
-    double ox = std::max(qx, 0.0), oy = std::max(qy, 0.0);
-    return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0) - r;
+    double rounded_box_sdf(double px, double py, double cx, double cy, double hw, double hh, double tl, double tr, double br, double bl)
+    {
+        double rx = px - cx, ry = py - cy;
+        double r = rx > 0 ? (ry > 0 ? br : tr) : (ry > 0 ? bl : tl);
+        double qx = std::fabs(rx) - hw + r, qy = std::fabs(ry) - hh + r;
+        double ox = std::max(qx, 0.0), oy = std::max(qy, 0.0);
+        return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0) - r;
+    }
 }
 
 void Canvas::fill_rounded(const RectF &r, double radius, Color c)
@@ -197,13 +200,13 @@ void Canvas::fill_triangle(Point a, Point b, Point c, Color col)
 double Canvas::measure(UiFont &font, double size, std::string_view s)
 {
     // measured at a fixed reference so logical widths don't depend on scale
-    return font.measure(s, (float)size);
+    return font.measure(s, float(size));
 }
 
 double Canvas::text(UiFont &font, double size, double x, double cy, std::string_view s, Color c, Align align)
 {
     double s_ = scale_;
-    float px = (float)(size * s_);
+    float px = float(size * s_);
     double width_logical = measure(font, size, s);
     if (align == Align::Center)
     {
@@ -229,19 +232,19 @@ double Canvas::text(UiFont &font, double size, double x, double cy, std::string_
             pen += font.kerning(prev, cp, px);
         }
         double fx = std::floor(pen);
-        int sub = (int)std::floor((pen - fx) * 4) & 3;
+        int sub = int(std::floor((pen - fx) * 4)) & 3;
         const UiFont::Glyph &g = font.glyph(cp, px, sub);
-        int gx = (int)fx + g.xoff, gy = (int)baseline + g.yoff;
-        for (int yy = 0; yy < g.h; yy++)
+        int gx = int(fx) + g.xoff, gy = int(baseline) + g.yoff;
+        for (int yy = 0; yy < g.h; ++yy)
         {
             int dy = gy + yy;
             if (dy < clip_.y || dy >= clip_.bottom())
             {
                 continue;
             }
-            uint32_t *row = px_ + (size_t)dy * stride_;
-            const uint8_t *src = g.bitmap.data() + (size_t)yy * g.w;
-            for (int xx = 0; xx < g.w; xx++)
+            uint32_t *row = px_ + size_t(dy) * stride_;
+            const uint8_t *src = g.bitmap.data() + size_t(yy) * g.w;
+            for (int xx = 0; xx < g.w; ++xx)
             {
                 int dx = gx + xx;
                 if (dx < clip_.x || dx >= clip_.right() || !src[xx])

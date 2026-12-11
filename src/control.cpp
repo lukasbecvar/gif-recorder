@@ -1,29 +1,31 @@
 #include "control.hpp"
-
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
-#include <sys/stat.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-static std::string socket_path()
+namespace
 {
-    return runtime_dir() + "/gif-recorder.sock";
-}
-
-static bool make_addr(const std::string &path, sockaddr_un &addr)
-{
-    memset(&addr, 0, sizeof addr);
-    addr.sun_family = AF_UNIX;
-    if (path.size() >= sizeof addr.sun_path)
+    std::string socket_path()
     {
-        return false;
+        return runtime_dir() + "/gif-recorder.sock";
     }
-    memcpy(addr.sun_path, path.c_str(), path.size() + 1);
-    return true;
+
+    bool make_addr(const std::string &path, sockaddr_un &addr)
+    {
+        memset(&addr, 0, sizeof addr);
+        addr.sun_family = AF_UNIX;
+        if (path.size() >= sizeof addr.sun_path)
+        {
+            return false;
+        }
+        memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+        return true;
+    }
 }
 
 bool send_control_command(const std::string &cmd)
@@ -38,13 +40,13 @@ bool send_control_command(const std::string &cmd)
     {
         return false;
     }
-    if (connect(fd, (sockaddr *)&addr, sizeof addr) != 0)
+    if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0)
     {
         close(fd);
         return false;
     }
     std::string line = cmd + "\n";
-    bool ok = write(fd, line.data(), line.size()) == (ssize_t)line.size();
+    bool ok = write(fd, line.data(), line.size()) == ssize_t(line.size());
     char buf[16];
     pollfd p{fd, POLLIN, 0};
     if (ok && poll(&p, 1, 2000) > 0)
@@ -76,7 +78,7 @@ bool ControlServer::start(MainQueue &queue, std::function<void(const std::string
     {
         return false;
     }
-    if (bind(listen_fd_, (sockaddr *)&addr, sizeof addr) != 0)
+    if (bind(listen_fd_, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0)
     {
         if (errno != EADDRINUSE)
         {
@@ -86,7 +88,7 @@ bool ControlServer::start(MainQueue &queue, std::function<void(const std::string
         }
         // stale socket from a crashed instance? (a live one was checked by main)
         unlink(path_.c_str());
-        if (bind(listen_fd_, (sockaddr *)&addr, sizeof addr) != 0)
+        if (bind(listen_fd_, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0)
         {
             close(listen_fd_);
             listen_fd_ = -1;
@@ -159,7 +161,7 @@ void ControlServer::run()
         ssize_t n = poll(&p, 1, 1000) > 0 ? read(fd, buf, sizeof buf - 1) : 0;
         if (n > 0)
         {
-            std::string cmd = trim(std::string(buf, (size_t)n));
+            std::string cmd = trim(std::string(buf, size_t(n)));
             if (write(fd, "ok\n", 3) < 0)
             {
             }

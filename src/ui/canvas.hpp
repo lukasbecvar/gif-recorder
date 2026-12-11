@@ -1,7 +1,6 @@
 #pragma once
 
 #include "geometry.hpp"
-
 #include <cstdint>
 #include <string_view>
 #include <vector>
@@ -12,16 +11,14 @@ struct Color
 {
     uint8_t r = 0, g = 0, b = 0, a = 255;
 
-    static constexpr Color rgb(uint32_t hex, uint8_t alpha = 255) { return {(uint8_t)(hex >> 16), (uint8_t)(hex >> 8), (uint8_t)hex, alpha}; }
-    constexpr Color alpha(double f) const { return {r, g, b, (uint8_t)(a * f)}; }
+    static constexpr Color rgb(uint32_t hex, uint8_t alpha = 255) { return {uint8_t(hex >> 16), uint8_t(hex >> 8), uint8_t(hex), alpha}; }
+    constexpr Color alpha(double f) const { return {r, g, b, uint8_t(a * f)}; }
     static Color mix(Color a, Color b, double t);
 };
 
 enum class Align { Left, Center, Right };
 
-// software renderer drawing into a premultiplied ARGB32 buffer;
-// every public coordinate is in *logical* pixels; `scale` maps them to the
-// physical buffer, so the UI stays crisp with HiDPI / fractional scaling
+// software renderer into a premultiplied ARGB32 buffer; public coordinates are logical, `scale` maps them to physical pixels
 class Canvas
 {
     public:

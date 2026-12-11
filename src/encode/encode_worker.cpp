@@ -1,6 +1,5 @@
 #include "encode/encode_worker.hpp"
 #include "util.hpp"
-
 #include <cstdio>
 #include <unistd.h>
 

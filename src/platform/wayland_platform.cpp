@@ -1,22 +1,12 @@
-// Wayland backend.
-//
-// The UI is one transparent full-output surface; on compositors with
-// wlr-layer-shell (KDE Plasma, Sway, Hyprland, ...) it lives on the overlay
-// layer, so we know exactly where the recording frame is on screen - something
-// a regular xdg_toplevel can never find out; pointer input only reaches the
-// frame's border, header and popups thanks to the input region; clicks inside
-// the recording area go to the windows underneath.
-//
-// Without layer-shell (GNOME) we fall back to a fullscreen xdg_toplevel
+// wayland backend: one transparent full-output surface, the input region covers only the frame, header and popups
+//  layer-shell: overlay layer (KDE Plasma, Sway, Hyprland), the frame's screen position is known exactly
+//  no layer-shell: fullscreen xdg_toplevel (GNOME)
 
 #include "capture/portal_capture.hpp"
 #include "platform/platform.hpp"
 #include "ui/canvas.hpp"
+#include "ui/icon.hpp"
 #include "util.hpp"
-
-#include <wayland-client.h>
-#include <wayland-cursor.h>
-
 #include "protocols/cursor-shape-v1-client.h"
 #include "protocols/fractional-scale-v1-client.h"
 #include "protocols/viewporter-client.h"
@@ -24,17 +14,16 @@
 #include "protocols/xdg-output-unstable-v1-client.h"
 #include "protocols/xdg-shell-client.h"
 #include "protocols/xdg-toplevel-icon-v1-client.h"
-#include "ui/icon.hpp"
-
+#include <wayland-client.h>
+#include <wayland-cursor.h>
+#include <cerrno>
+#include <cmath>
+#include <cstring>
 #include <linux/input-event-codes.h>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <unistd.h>
-
-#include <cerrno>
-#include <cmath>
-#include <cstring>
 
 namespace
 {
@@ -119,8 +108,7 @@ namespace
             xdg_toplevel_icon_v1 *icon_ = nullptr;
             std::vector<Buffer> icon_buffers_;
 
-            // layer surfaces never show up in the taskbar, so a tiny invisible
-            // xdg_toplevel represents the app there (title, icon, "Close")
+            // layer surfaces never show in the taskbar, a tiny invisible xdg_toplevel represents the app there
             wl_surface *proxy_surface_ = nullptr;
             xdg_surface *proxy_xdg_ = nullptr;
             xdg_toplevel *proxy_toplevel_ = nullptr;
@@ -137,7 +125,7 @@ namespace
             wl_callback *frame_cb_ = nullptr;
             Output *current_output_ = nullptr;
 
-            int width_ = 0, height_ = 0;  // logical
+            int width_ = 0, height_ = 0; // logical
             double fractional_scale_ = 0; // 0 = unknown
             int preferred_int_scale_ = 0; // from wl_surface.preferred_buffer_scale
             double scale_ = 1;
@@ -164,9 +152,6 @@ namespace
             AppHandler *app_ = nullptr;
     };
 
-    // ---------------------------------------------------------------------------
-    // listeners
-    // ---------------------------------------------------------------------------
     const wl_buffer_listener buffer_listener = {
         .release = [](void *data, wl_buffer *) { static_cast<Buffer *>(data)->busy = false; },
     };
@@ -206,11 +191,8 @@ namespace
     const xdg_wm_base_listener wm_base_listener = {
         .ping = [](void *, xdg_wm_base *base, uint32_t serial) { xdg_wm_base_pong(base, serial); },
     };
-} // namespace
+}
 
-// ---------------------------------------------------------------------------
-// init / teardown
-// ---------------------------------------------------------------------------
 void WaylandPlatform::on_global(void *data, wl_registry *reg, uint32_t name, const char *iface, uint32_t version)
 {
     auto *p = static_cast<WaylandPlatform *>(data);
@@ -218,42 +200,42 @@ void WaylandPlatform::on_global(void *data, wl_registry *reg, uint32_t name, con
     if (i == wl_compositor_interface.name)
     {
         p->compositor_version_ = std::min<uint32_t>(version, 6);
-        p->compositor_ = (wl_compositor *)wl_registry_bind(reg, name, &wl_compositor_interface, p->compositor_version_);
+        p->compositor_ = static_cast<wl_compositor *>(wl_registry_bind(reg, name, &wl_compositor_interface, p->compositor_version_));
     }
     else if (i == wl_shm_interface.name)
     {
-        p->shm_ = (wl_shm *)wl_registry_bind(reg, name, &wl_shm_interface, 1);
+        p->shm_ = static_cast<wl_shm *>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
     }
     else if (i == wl_seat_interface.name && !p->seat_)
     {
-        p->seat_ = (wl_seat *)wl_registry_bind(reg, name, &wl_seat_interface, std::min<uint32_t>(version, 5));
+        p->seat_ = static_cast<wl_seat *>(wl_registry_bind(reg, name, &wl_seat_interface, std::min<uint32_t>(version, 5)));
         p->setup_seat();
     }
     else if (i == zwlr_layer_shell_v1_interface.name)
     {
         p->layer_shell_version_ = std::min<uint32_t>(version, 4);
-        p->layer_shell_ = (zwlr_layer_shell_v1 *)wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, p->layer_shell_version_);
+        p->layer_shell_ = static_cast<zwlr_layer_shell_v1 *>(wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, p->layer_shell_version_));
     }
     else if (i == xdg_wm_base_interface.name)
     {
-        p->wm_base_ = (xdg_wm_base *)wl_registry_bind(reg, name, &xdg_wm_base_interface, 1);
+        p->wm_base_ = static_cast<xdg_wm_base *>(wl_registry_bind(reg, name, &xdg_wm_base_interface, 1));
         xdg_wm_base_add_listener(p->wm_base_, &wm_base_listener, p);
     }
     else if (i == wp_viewporter_interface.name)
     {
-        p->viewporter_ = (wp_viewporter *)wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
+        p->viewporter_ = static_cast<wp_viewporter *>(wl_registry_bind(reg, name, &wp_viewporter_interface, 1));
     }
     else if (i == wp_fractional_scale_manager_v1_interface.name)
     {
-        p->fractional_mgr_ = (wp_fractional_scale_manager_v1 *)wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1);
+        p->fractional_mgr_ = static_cast<wp_fractional_scale_manager_v1 *>(wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1));
     }
     else if (i == wp_cursor_shape_manager_v1_interface.name)
     {
-        p->cursor_shape_mgr_ = (wp_cursor_shape_manager_v1 *)wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
+        p->cursor_shape_mgr_ = static_cast<wp_cursor_shape_manager_v1 *>(wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1));
     }
     else if (i == xdg_toplevel_icon_manager_v1_interface.name)
     {
-        p->icon_mgr_ = (xdg_toplevel_icon_manager_v1 *)wl_registry_bind(reg, name, &xdg_toplevel_icon_manager_v1_interface, 1);
+        p->icon_mgr_ = static_cast<xdg_toplevel_icon_manager_v1 *>(wl_registry_bind(reg, name, &xdg_toplevel_icon_manager_v1_interface, 1));
         static const xdg_toplevel_icon_manager_v1_listener icon_mgr_listener = {
             .icon_size = [](void *, xdg_toplevel_icon_manager_v1 *, int32_t) {},
             .done = [](void *, xdg_toplevel_icon_manager_v1 *) {},
@@ -262,19 +244,21 @@ void WaylandPlatform::on_global(void *data, wl_registry *reg, uint32_t name, con
     }
     else if (i == zxdg_output_manager_v1_interface.name)
     {
-        p->xdg_output_mgr_ = (zxdg_output_manager_v1 *)wl_registry_bind(reg, name, &zxdg_output_manager_v1_interface, std::min<uint32_t>(version, 2));
+        p->xdg_output_mgr_ = static_cast<zxdg_output_manager_v1 *>(wl_registry_bind(reg, name, &zxdg_output_manager_v1_interface, std::min<uint32_t>(version, 2)));
         for (auto &o : p->outputs_)
+        {
             if (!o->xdg)
             {
                 o->xdg = zxdg_output_manager_v1_get_xdg_output(p->xdg_output_mgr_, o->wl);
                 zxdg_output_v1_add_listener(o->xdg, &xdg_output_listener, o.get());
             }
+        }
     }
     else if (i == wl_output_interface.name)
     {
         auto o = std::make_unique<Output>();
         o->name = name;
-        o->wl = (wl_output *)wl_registry_bind(reg, name, &wl_output_interface, std::min<uint32_t>(version, 2));
+        o->wl = static_cast<wl_output *>(wl_registry_bind(reg, name, &wl_output_interface, std::min<uint32_t>(version, 2)));
         wl_output_add_listener(o->wl, &output_listener, o.get());
         if (p->xdg_output_mgr_)
         {
@@ -308,8 +292,7 @@ void WaylandPlatform::on_global_remove(void *data, wl_registry *, uint32_t name)
     }
 }
 
-// must run right after binding wl_seat: its "capabilities" event arrives with
-// the next roundtrip and would be dropped without a listener
+// right after binding wl_seat, "capabilities" arrives with the next roundtrip and is dropped without a listener
 void WaylandPlatform::setup_seat()
 {
     static const wl_seat_listener seat_listener = {
@@ -401,7 +384,7 @@ void WaylandPlatform::setup_seat()
                 auto *p = static_cast<WaylandPlatform *>(data);
                 if (p->app_)
                 {
-                    p->app_->on_key((int)key, state == WL_KEYBOARD_KEY_STATE_PRESSED, p->mods_);
+                    p->app_->on_key(int(key), state == WL_KEYBOARD_KEY_STATE_PRESSED, p->mods_);
                 }
             },
                 .modifiers =
@@ -457,11 +440,13 @@ bool WaylandPlatform::init(std::string &error)
 
     create_surface();
     while (!configured_ && !closed_)
+    {
         if (wl_display_dispatch(display_) < 0)
         {
             error = "Wayland connection lost during setup";
             return false;
         }
+    }
     if (closed_)
     {
         error = "The compositor closed the overlay surface";
@@ -473,7 +458,9 @@ bool WaylandPlatform::init(std::string &error)
 WaylandPlatform::~WaylandPlatform()
 {
     for (auto &b : buffers_)
+    {
         destroy_buffer(b);
+    }
     if (frame_cb_)
     {
         wl_callback_destroy(frame_cb_);
@@ -516,7 +503,9 @@ WaylandPlatform::~WaylandPlatform()
         xdg_toplevel_icon_v1_destroy(icon_);
     }
     for (auto &b : icon_buffers_)
+    {
         destroy_buffer(b);
+    }
     if (icon_mgr_)
     {
         xdg_toplevel_icon_manager_v1_destroy(icon_mgr_);
@@ -556,9 +545,6 @@ WaylandPlatform::~WaylandPlatform()
     }
 }
 
-// ---------------------------------------------------------------------------
-// surface
-// ---------------------------------------------------------------------------
 void WaylandPlatform::create_surface()
 {
     surface_ = wl_compositor_create_surface(compositor_);
@@ -569,10 +555,12 @@ void WaylandPlatform::create_surface()
     {
         auto *p = static_cast<WaylandPlatform *>(data);
         for (auto &o : p->outputs_)
+        {
             if (o->wl == output)
             {
                 p->current_output_ = o.get();
             }
+        }
         p->update_scale();
     },
         .leave = [](void *, wl_surface *, wl_output *) {},
@@ -614,13 +602,13 @@ void WaylandPlatform::create_surface()
         zwlr_layer_surface_v1_set_anchor(layer_surface_, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
         zwlr_layer_surface_v1_set_size(layer_surface_, 0, 0);
         zwlr_layer_surface_v1_set_exclusive_zone(layer_surface_, -1);
-        zwlr_layer_surface_v1_set_keyboard_interactivity(layer_surface_, layer_shell_version_ >= 4 ? 2 /* on_demand */ : 0);
+        zwlr_layer_surface_v1_set_keyboard_interactivity(layer_surface_, layer_shell_version_ >= 4 ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
         static const zwlr_layer_surface_v1_listener layer_listener = {
             .configure =
                 [](void *data, zwlr_layer_surface_v1 *ls, uint32_t serial, uint32_t w, uint32_t h)
         {
             zwlr_layer_surface_v1_ack_configure(ls, serial);
-            static_cast<WaylandPlatform *>(data)->configure((int)w, (int)h);
+            static_cast<WaylandPlatform *>(data)->configure(int(w), int(h));
         },
             .closed = [](void *data, zwlr_layer_surface_v1 *) { static_cast<WaylandPlatform *>(data)->closed_ = true; },
         };
@@ -778,7 +766,9 @@ void WaylandPlatform::update_scale()
     {
         scale_ = s;
         for (auto &b : buffers_)
+        {
             destroy_buffer(b);
+        }
         last_painted_.clear();
         dirty_ = true;
         cursor_valid_ = false;
@@ -805,9 +795,6 @@ OutputInfo WaylandPlatform::output() const
     return info;
 }
 
-// ---------------------------------------------------------------------------
-// buffers + painting
-// ---------------------------------------------------------------------------
 void WaylandPlatform::destroy_buffer(Buffer &b)
 {
     if (b.wl)
@@ -823,13 +810,13 @@ void WaylandPlatform::destroy_buffer(Buffer &b)
 
 bool WaylandPlatform::alloc_buffer(Buffer &b, int w, int h)
 {
-    size_t stride = (size_t)w * 4, size = stride * h;
+    size_t stride = size_t(w) * 4, size = stride * h;
     int fd = memfd_create("gif-recorder-shm", MFD_CLOEXEC);
     if (fd < 0)
     {
         return false;
     }
-    if (ftruncate(fd, (off_t)size) != 0)
+    if (ftruncate(fd, off_t(size)) != 0)
     {
         close(fd);
         return false;
@@ -840,8 +827,8 @@ bool WaylandPlatform::alloc_buffer(Buffer &b, int w, int h)
         close(fd);
         return false;
     }
-    wl_shm_pool *pool = wl_shm_create_pool(shm_, fd, (int32_t)size);
-    b.wl = wl_shm_pool_create_buffer(pool, 0, w, h, (int32_t)stride, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool *pool = wl_shm_create_pool(shm_, fd, int32_t(size));
+    b.wl = wl_shm_pool_create_buffer(pool, 0, w, h, int32_t(stride), WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
     close(fd);
     b.data = data;
@@ -856,15 +843,19 @@ bool WaylandPlatform::alloc_buffer(Buffer &b, int w, int h)
 Buffer *WaylandPlatform::get_buffer(int w, int h)
 {
     for (auto &b : buffers_)
+    {
         if (!b.busy && b.wl && (b.width != w || b.height != h))
         {
             destroy_buffer(b);
         }
+    }
     for (auto &b : buffers_)
+    {
         if (!b.busy && b.wl)
         {
             return &b;
         }
+    }
     for (auto &b : buffers_)
     {
         if (b.busy || b.wl)
@@ -889,7 +880,9 @@ void WaylandPlatform::set_input_region(const std::vector<Rect> &rects)
     }
     wl_region *region = wl_compositor_create_region(compositor_);
     for (const Rect &r : rects)
+    {
         wl_region_add(region, r.x, r.y, r.w, r.h);
+    }
     wl_surface_set_input_region(surface_, region);
     wl_region_destroy(region);
     last_input_ = rects;
@@ -906,13 +899,13 @@ void WaylandPlatform::redraw()
     bool use_viewport = fractional_scale_ > 0 && viewport_;
     if (use_viewport)
     {
-        bw = (int)std::lround(width_ * scale_);
-        bh = (int)std::lround(height_ * scale_);
+        bw = int(std::lround(width_ * scale_));
+        bh = int(std::lround(height_ * scale_));
     }
     else
     {
-        bw = width_ * (int)scale_;
-        bh = height_ * (int)scale_;
+        bw = width_ * int(scale_);
+        bh = height_ * int(scale_);
     }
     Buffer *b = get_buffer(bw, bh);
     if (!b)
@@ -924,9 +917,11 @@ void WaylandPlatform::redraw()
     std::vector<Rect> paint, input;
     app_->regions(paint, input);
 
-    Canvas canvas((uint32_t *)b->data, bw, bh, bw, scale_);
+    Canvas canvas(static_cast<uint32_t *>(b->data), bw, bh, bw, scale_);
     for (const Rect &r : b->drawn)
+    {
         canvas.clear(r.inflated(2));
+    }
     app_->paint(canvas);
     b->drawn = paint;
 
@@ -943,9 +938,13 @@ void WaylandPlatform::redraw()
         }
     };
     for (const Rect &r : last_painted_)
+    {
         damage(r);
+    }
     for (const Rect &r : paint)
+    {
         damage(r);
+    }
     last_painted_ = paint;
 
     set_input_region(input);
@@ -955,7 +954,7 @@ void WaylandPlatform::redraw()
     }
     else
     {
-        wl_surface_set_buffer_scale(surface_, (int)scale_);
+        wl_surface_set_buffer_scale(surface_, int(scale_));
     }
     wl_surface_attach(surface_, b->wl, 0, 0);
     b->busy = true;
@@ -974,9 +973,6 @@ void WaylandPlatform::redraw()
     wl_surface_commit(surface_);
 }
 
-// ---------------------------------------------------------------------------
-// cursor
-// ---------------------------------------------------------------------------
 void WaylandPlatform::apply_cursor()
 {
     if (!pointer_ || !pointer_inside_ || !app_)
@@ -996,23 +992,23 @@ void WaylandPlatform::apply_cursor()
         uint32_t s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
         switch (shape)
         {
-        case CursorKind::Default: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT; break;
-        case CursorKind::Move: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE; break;
-        case CursorKind::ResizeN: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE; break;
-        case CursorKind::ResizeS: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE; break;
-        case CursorKind::ResizeE: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE; break;
-        case CursorKind::ResizeW: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE; break;
-        case CursorKind::ResizeNE: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE; break;
-        case CursorKind::ResizeNW: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE; break;
-        case CursorKind::ResizeSE: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE; break;
-        case CursorKind::ResizeSW: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE; break;
+            case CursorKind::Default: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT; break;
+            case CursorKind::Move: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE; break;
+            case CursorKind::ResizeN: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE; break;
+            case CursorKind::ResizeS: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE; break;
+            case CursorKind::ResizeE: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE; break;
+            case CursorKind::ResizeW: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE; break;
+            case CursorKind::ResizeNE: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE; break;
+            case CursorKind::ResizeNW: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE; break;
+            case CursorKind::ResizeSE: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE; break;
+            case CursorKind::ResizeSW: s = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE; break;
         }
         wp_cursor_shape_device_v1_set_shape(cursor_device_, enter_serial_, s);
         return;
     }
 
     // fallback: cursor theme via libwayland-cursor
-    int iscale = std::max(1, (int)std::ceil(scale_));
+    int iscale = std::max(1, int(std::ceil(scale_)));
     if (!cursor_theme_ || cursor_theme_scale_ != iscale)
     {
         if (cursor_theme_)
@@ -1044,7 +1040,7 @@ void WaylandPlatform::apply_cursor()
         {"se-resize", "bottom_right_corner"},
         {"sw-resize", "bottom_left_corner"},
     };
-    auto idx = (size_t)shape;
+    auto idx = size_t(shape);
     wl_cursor *cursor = wl_cursor_theme_get_cursor(cursor_theme_, names[idx][0]);
     if (!cursor)
     {
@@ -1065,14 +1061,11 @@ void WaylandPlatform::apply_cursor()
     }
     wl_surface_set_buffer_scale(cursor_surface_, iscale);
     wl_surface_attach(cursor_surface_, wl_cursor_image_get_buffer(img), 0, 0);
-    wl_surface_damage(cursor_surface_, 0, 0, (int)img->width, (int)img->height);
+    wl_surface_damage(cursor_surface_, 0, 0, int(img->width), int(img->height));
     wl_surface_commit(cursor_surface_);
-    wl_pointer_set_cursor(pointer_, enter_serial_, cursor_surface_, (int)img->hotspot_x / iscale, (int)img->hotspot_y / iscale);
+    wl_pointer_set_cursor(pointer_, enter_serial_, cursor_surface_, int(img->hotspot_x) / iscale, int(img->hotspot_y) / iscale);
 }
 
-// ---------------------------------------------------------------------------
-// main loop
-// ---------------------------------------------------------------------------
 void WaylandPlatform::run(AppHandler &app)
 {
     app_ = &app;
@@ -1099,7 +1092,9 @@ void WaylandPlatform::run(AppHandler &app)
         apply_cursor();
 
         while (wl_display_prepare_read(display_) != 0)
+        {
             wl_display_dispatch_pending(display_);
+        }
         if (wl_display_flush(display_) < 0 && errno != EAGAIN)
         {
             wl_display_cancel_read(display_);
@@ -1111,7 +1106,7 @@ void WaylandPlatform::run(AppHandler &app)
         int64_t deadline = app.next_deadline_ms();
         if (deadline >= 0)
         {
-            timeout = (int)std::clamp<int64_t>(deadline - now_ms(), 0, 60000);
+            timeout = int(std::clamp<int64_t>(deadline - now_ms(), 0, 60000));
         }
         if (dirty_ && !frame_cb_)
         {

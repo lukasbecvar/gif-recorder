@@ -1,7 +1,6 @@
 #pragma once
 
 #include "encode/encoder.hpp"
-
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -10,8 +9,7 @@
 #include <string>
 #include <thread>
 
-// runs an Encoder on a background thread; frames are queued from the UI
-// thread while recording; `finish` drains the queue and finalises the file
+// runs an Encoder on a worker thread; frames are queued from the ui thread, `finish` drains and finalises
 class EncodeWorker
 {
     public:

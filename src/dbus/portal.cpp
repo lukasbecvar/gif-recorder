@@ -1,9 +1,7 @@
 #include "dbus/portal.hpp"
 #include "dbus/dbus.hpp"
 #include "util.hpp"
-
 #include <dbus/dbus.h>
-
 #include <thread>
 
 namespace portal
@@ -28,13 +26,12 @@ namespace portal
             };
             if (!current.empty())
             {
-                // current_folder is "ay" (bytes); not supported by our helper, so we
-                // skip it - the portal remembers the last location anyway
+                // current_folder ("ay") skipped, the portal remembers the last location anyway
             }
             DBus::Response resp;
             bool ok = bus.portal_request("org.freedesktop.portal.FileChooser", "OpenFile", [](DBusMessageIter *it)
             {
-                DBus::append_string(it, "");                     // parent window
+                DBus::append_string(it, ""); // parent window
                 DBus::append_string(it, "Choose output folder"); // title
             }, opts, resp, error);
             std::string path;
@@ -91,4 +88,4 @@ namespace portal
             }
         }).detach();
     }
-} // namespace portal
+}

@@ -1,18 +1,15 @@
 #include "dbus/dbus.hpp"
 #include "util.hpp"
-
 #include <dbus/dbus.h>
-
 #include <unistd.h>
 
-// ---------------------------------------------------------------------------
-// DValue
-// ---------------------------------------------------------------------------
 const DValue &DValue::unwrap() const
 {
     const DValue *v = this;
     while (v->type == DBUS_TYPE_VARIANT && !v->items.empty())
+    {
         v = &v->items[0];
+    }
     return *v;
 }
 
@@ -34,19 +31,16 @@ int64_t DValue::as_int() const
     const DValue &v = unwrap();
     switch (v.type)
     {
-    case DBUS_TYPE_BYTE:
-    case DBUS_TYPE_UINT16:
-    case DBUS_TYPE_UINT32:
-    case DBUS_TYPE_UINT64: return (int64_t)v.u;
-    case DBUS_TYPE_BOOLEAN: return v.b;
-    case DBUS_TYPE_DOUBLE: return (int64_t)v.d;
-    default: return v.i;
+        case DBUS_TYPE_BYTE:
+        case DBUS_TYPE_UINT16:
+        case DBUS_TYPE_UINT32:
+        case DBUS_TYPE_UINT64: return int64_t(v.u);
+        case DBUS_TYPE_BOOLEAN: return v.b;
+        case DBUS_TYPE_DOUBLE: return int64_t(v.d);
+        default: return v.i;
     }
 }
 
-// ---------------------------------------------------------------------------
-// DBus
-// ---------------------------------------------------------------------------
 DBus::~DBus()
 {
     if (conn_)
@@ -85,16 +79,18 @@ std::string DBus::sender_token() const
         s.erase(0, 1);
     }
     for (char &c : s)
+    {
         if (c == '.')
         {
             c = '_';
         }
+    }
     return s;
 }
 
 std::string DBus::new_token()
 {
-    return strprintf("gifrec_%d_%u", (int)getpid(), ++counter_);
+    return strprintf("gifrec_%d_%u", int(getpid()), ++counter_);
 }
 
 void DBus::unref(DBusMessage *m)
@@ -159,103 +155,103 @@ bool DBus::parse(DBusMessageIter *it, DValue &out)
     out.type = t;
     switch (t)
     {
-    case DBUS_TYPE_INVALID: return false;
-    case DBUS_TYPE_STRING:
-    case DBUS_TYPE_OBJECT_PATH:
-    case DBUS_TYPE_SIGNATURE:
-    {
-        const char *s = nullptr;
-        dbus_message_iter_get_basic(it, &s);
-        out.str = s ? s : "";
-        return true;
-    }
-    case DBUS_TYPE_BOOLEAN:
-    {
-        dbus_bool_t b;
-        dbus_message_iter_get_basic(it, &b);
-        out.b = b;
-        return true;
-    }
-    case DBUS_TYPE_BYTE:
-    {
-        uint8_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.u = v;
-        return true;
-    }
-    case DBUS_TYPE_UINT16:
-    {
-        uint16_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.u = v;
-        return true;
-    }
-    case DBUS_TYPE_INT16:
-    {
-        int16_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.i = v;
-        return true;
-    }
-    case DBUS_TYPE_UINT32:
-    {
-        uint32_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.u = v;
-        return true;
-    }
-    case DBUS_TYPE_INT32:
-    {
-        int32_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.i = v;
-        return true;
-    }
-    case DBUS_TYPE_UINT64:
-    {
-        uint64_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.u = v;
-        return true;
-    }
-    case DBUS_TYPE_INT64:
-    {
-        int64_t v;
-        dbus_message_iter_get_basic(it, &v);
-        out.i = v;
-        return true;
-    }
-    case DBUS_TYPE_DOUBLE:
-    {
-        double v;
-        dbus_message_iter_get_basic(it, &v);
-        out.d = v;
-        return true;
-    }
-    case DBUS_TYPE_UNIX_FD:
-    {
-        int fd = -1;
-        dbus_message_iter_get_basic(it, &fd);
-        out.i = fd;
-        return true;
-    }
-    case DBUS_TYPE_ARRAY:
-    case DBUS_TYPE_STRUCT:
-    case DBUS_TYPE_VARIANT:
-    case DBUS_TYPE_DICT_ENTRY:
-    {
-        DBusMessageIter sub;
-        dbus_message_iter_recurse(it, &sub);
-        while (dbus_message_iter_get_arg_type(&sub) != DBUS_TYPE_INVALID)
+        case DBUS_TYPE_INVALID: return false;
+        case DBUS_TYPE_STRING:
+        case DBUS_TYPE_OBJECT_PATH:
+        case DBUS_TYPE_SIGNATURE:
         {
-            DValue child;
-            parse(&sub, child);
-            out.items.push_back(std::move(child));
-            dbus_message_iter_next(&sub);
+            const char *s = nullptr;
+            dbus_message_iter_get_basic(it, &s);
+            out.str = s ? s : "";
+            return true;
         }
-        return true;
-    }
-    default: return true;
+        case DBUS_TYPE_BOOLEAN:
+        {
+            dbus_bool_t b;
+            dbus_message_iter_get_basic(it, &b);
+            out.b = b;
+            return true;
+        }
+        case DBUS_TYPE_BYTE:
+        {
+            uint8_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.u = v;
+            return true;
+        }
+        case DBUS_TYPE_UINT16:
+        {
+            uint16_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.u = v;
+            return true;
+        }
+        case DBUS_TYPE_INT16:
+        {
+            int16_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.i = v;
+            return true;
+        }
+        case DBUS_TYPE_UINT32:
+        {
+            uint32_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.u = v;
+            return true;
+        }
+        case DBUS_TYPE_INT32:
+        {
+            int32_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.i = v;
+            return true;
+        }
+        case DBUS_TYPE_UINT64:
+        {
+            uint64_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.u = v;
+            return true;
+        }
+        case DBUS_TYPE_INT64:
+        {
+            int64_t v;
+            dbus_message_iter_get_basic(it, &v);
+            out.i = v;
+            return true;
+        }
+        case DBUS_TYPE_DOUBLE:
+        {
+            double v;
+            dbus_message_iter_get_basic(it, &v);
+            out.d = v;
+            return true;
+        }
+        case DBUS_TYPE_UNIX_FD:
+        {
+            int fd = -1;
+            dbus_message_iter_get_basic(it, &fd);
+            out.i = fd;
+            return true;
+        }
+        case DBUS_TYPE_ARRAY:
+        case DBUS_TYPE_STRUCT:
+        case DBUS_TYPE_VARIANT:
+        case DBUS_TYPE_DICT_ENTRY:
+        {
+            DBusMessageIter sub;
+            dbus_message_iter_recurse(it, &sub);
+            while (dbus_message_iter_get_arg_type(&sub) != DBUS_TYPE_INVALID)
+            {
+                DValue child;
+                parse(&sub, child);
+                out.items.push_back(std::move(child));
+                dbus_message_iter_next(&sub);
+            }
+            return true;
+        }
+        default: return true;
     }
 }
 
@@ -357,8 +353,9 @@ bool DBus::portal_request(const char *iface, const char *method, const std::func
     dbus_message_unref(reply);
     std::string actual = !args.empty() ? args[0].str : handle;
     std::string match2;
+    // very old portal versions
     if (actual != handle)
-    { // very old portal versions
+    {
         match2 = match_for(actual);
         dbus_bus_add_match(conn_, match2.c_str(), nullptr);
     }
@@ -382,7 +379,7 @@ bool DBus::portal_request(const char *iface, const char *method, const std::func
             {
                 std::vector<DValue> sargs;
                 parse_message(m, sargs);
-                response.code = sargs.size() > 0 ? (uint32_t)sargs[0].u : 2;
+                response.code = sargs.size() > 0 ? uint32_t(sargs[0].u) : 2;
                 response.results = sargs.size() > 1 ? std::move(sargs[1]) : DValue{};
                 got = true;
             }

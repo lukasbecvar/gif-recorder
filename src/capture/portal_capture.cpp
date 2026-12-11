@@ -1,30 +1,27 @@
-// Wayland screen capture through xdg-desktop-portal (ScreenCast) + PipeWire;
-// works on KDE Plasma, GNOME and wlroots compositors (xdg-desktop-portal-wlr)
+// screen capture through xdg-desktop-portal ScreenCast + PipeWire (KDE Plasma, GNOME, wlroots)
 
 #include "capture/portal_capture.hpp"
 #include "dbus/dbus.hpp"
 #include "util.hpp"
 #include <dbus/dbus.h>
-#include <fcntl.h>
-#include <unistd.h>
-
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
 #include <pipewire/pipewire.h>
+#include <spa/debug/types.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/param/video/type-info.h>
-#include <spa/debug/types.h>
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
-
 #include <atomic>
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace
 {
@@ -120,7 +117,7 @@ namespace
                 }
             }
 
-            // ---- portal negotiation (worker thread) ---------------------------------
+            // portal negotiation, worker thread
             void negotiate()
             {
                 std::string error;
@@ -137,10 +134,10 @@ namespace
                 {
                     return fail("The ScreenCast portal is not available. Install xdg-desktop-portal and a backend " "for your desktop (-kde, -gnome or -wlr).");
                 }
-                version = (uint32_t)v.as_int();
+                version = uint32_t(v.as_int());
                 if (bus_->get_property("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", iface, "AvailableCursorModes", v, error))
                 {
-                    cursor_modes = (uint32_t)v.as_int();
+                    cursor_modes = uint32_t(v.as_int());
                 }
                 logx::debug("ScreenCast portal v%u, cursor modes 0x%x", version, cursor_modes);
 
@@ -172,7 +169,7 @@ namespace
                 }
                 if (version >= 4)
                 {
-                    opts.emplace_back("persist_mode", (uint32_t)2);
+                    opts.emplace_back("persist_mode", uint32_t(2));
                     if (!target_.restore_token.empty())
                     {
                         opts.emplace_back("restore_token", target_.restore_token);
@@ -210,18 +207,18 @@ namespace
                 {
                     return fail("Malformed stream description");
                 }
-                node_id_ = (uint32_t)stream.items[0].as_int();
+                node_id_ = uint32_t(stream.items[0].as_int());
                 const DValue &props = stream.items[1];
                 if (const DValue *p = props.get("position"); p && p->items.size() == 2)
                 {
                     stream_has_pos_ = true;
-                    stream_x_ = (int)p->items[0].as_int();
-                    stream_y_ = (int)p->items[1].as_int();
+                    stream_x_ = int(p->items[0].as_int());
+                    stream_y_ = int(p->items[1].as_int());
                 }
                 if (const DValue *s = props.get("size"); s && s->items.size() == 2)
                 {
-                    stream_lw_ = (int)s->items[0].as_int();
-                    stream_lh_ = (int)s->items[1].as_int();
+                    stream_lw_ = int(s->items[0].as_int());
+                    stream_lh_ = int(s->items[1].as_int());
                 }
                 logx::debug("stream node %u, position %s %d,%d, logical size %dx%d", node_id_, stream_has_pos_ ? "yes" : "no", stream_x_, stream_y_, stream_lw_, stream_lh_);
 
@@ -238,7 +235,7 @@ namespace
                 std::vector<DValue> args;
                 DBus::parse_message(reply, args);
                 DBus::unref(reply);
-                int fd = args.empty() ? -1 : (int)args[0].i;
+                int fd = args.empty() ? -1 : int(args[0].i);
                 if (fd < 0)
                 {
                     return fail("Portal did not hand out a PipeWire connection");
@@ -255,7 +252,6 @@ namespace
                 }
             }
 
-            // ---- PipeWire -------------------------------------------------------------
             bool connect_pipewire(int fd, std::string &error)
             {
                 static std::once_flag once;
@@ -303,9 +299,11 @@ namespace
                 spa_rectangle def_size{1920, 1080}, min_size{1, 1}, max_size{16384, 16384};
                 spa_fraction def_rate{0, 1}, min_rate{0, 1}, max_rate{1000, 1};
                 const spa_pod *params[1];
-                params[0] = (const spa_pod *)spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA), SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&def_size, &min_size, &max_size), SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&def_rate, &min_rate, &max_rate));
+                params[0] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+                    SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA),
+                    SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&def_size, &min_size, &max_size), SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&def_rate, &min_rate, &max_rate)));
 
-                int res = pw_stream_connect(stream_, PW_DIRECTION_INPUT, node_id_, (pw_stream_flags)(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS), params, 1);
+                int res = pw_stream_connect(stream_, PW_DIRECTION_INPUT, node_id_, pw_stream_flags(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS), params, 1);
                 pw_thread_loop_unlock(loop_);
                 if (res < 0)
                 {
@@ -340,8 +338,8 @@ namespace
                     return;
                 }
                 format_ = info.format;
-                stream_w_ = (int)info.size.width;
-                stream_h_ = (int)info.size.height;
+                stream_w_ = int(info.size.width);
+                stream_h_ = int(info.size.height);
                 logx::debug("pipewire format %s %dx%d", spa_debug_type_find_short_name(spa_type_video_format, format_), stream_w_, stream_h_);
                 if (!compute_crop())
                 {
@@ -351,8 +349,8 @@ namespace
                 uint8_t buf[512];
                 spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof buf);
                 const spa_pod *params[2];
-                params[0] = (const spa_pod *)spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemPtr) | (1 << SPA_DATA_MemFd)));
-                params[1] = (const spa_pod *)spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header), SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_header)));
+                params[0] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemPtr) | (1 << SPA_DATA_MemFd))));
+                params[1] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header), SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_header))));
                 pw_stream_update_params(stream_, params, 2);
             }
 
@@ -367,7 +365,7 @@ namespace
                     lw = stream_w_;
                     lh = stream_h_;
                 }
-                double sx = (double)stream_w_ / lw, sy = (double)stream_h_ / lh;
+                double sx = double(stream_w_) / lw, sy = double(stream_h_) / lh;
 
                 double gx = r.x, gy = r.y; // region relative to the stream's top-left (logical)
                 if (stream_has_pos_ && target_.has_output_position)
@@ -386,7 +384,7 @@ namespace
                          "the recording frame.");
                     return false;
                 }
-                Rect crop{(int)std::lround(gx * sx), (int)std::lround(gy * sy), (int)std::lround(r.w * sx), (int)std::lround(r.h * sy)};
+                Rect crop{int(std::lround(gx * sx)), int(std::lround(gy * sy)), int(std::lround(r.w * sx)), int(std::lround(r.h * sy))};
                 crop = crop.intersect({0, 0, stream_w_, stream_h_});
                 if (crop.empty())
                 {
@@ -416,12 +414,12 @@ namespace
                 }
                 spa_buffer *buf = b->buffer;
                 spa_data &d = buf->datas[0];
-                auto *header = (spa_meta_header *)spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(spa_meta_header));
+                auto *header = static_cast<spa_meta_header *>(spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(spa_meta_header)));
                 bool corrupted = (header && (header->flags & SPA_META_HEADER_FLAG_CORRUPTED)) || (d.chunk->flags & SPA_CHUNK_FLAG_CORRUPTED);
                 if (d.data && d.chunk->size > 0 && !corrupted && !crop_.empty())
                 {
                     int stride = d.chunk->stride > 0 ? d.chunk->stride : stream_w_ * 4;
-                    const uint8_t *src = (const uint8_t *)d.data + d.chunk->offset;
+                    const uint8_t *src = static_cast<const uint8_t *>(d.data) + d.chunk->offset;
                     bool swap = format_ == SPA_VIDEO_FORMAT_RGBx || format_ == SPA_VIDEO_FORMAT_RGBA;
                     Rect c = crop_.intersect({0, 0, stream_w_, stream_h_});
                     {
@@ -431,19 +429,21 @@ namespace
                         {
                             std::fill(frame_.data.begin(), frame_.data.end(), 0);
                         }
-                        for (int y = 0; y < c.h; y++)
+                        for (int y = 0; y < c.h; ++y)
                         {
-                            const uint8_t *s = src + (size_t)(c.y + y) * stride + (size_t)c.x * 4;
-                            uint8_t *o = frame_.data.data() + (size_t)y * crop_.w * 4;
+                            const uint8_t *s = src + size_t(c.y + y) * stride + size_t(c.x) * 4;
+                            uint8_t *o = frame_.data.data() + size_t(y) * crop_.w * 4;
                             if (!swap)
                             {
-                                memcpy(o, s, (size_t)c.w * 4);
-                                for (int x = 0; x < c.w; x++)
+                                memcpy(o, s, size_t(c.w) * 4);
+                                for (int x = 0; x < c.w; ++x)
+                                {
                                     o[x * 4 + 3] = 255;
+                                }
                             }
                             else
                             {
-                                for (int x = 0; x < c.w; x++)
+                                for (int x = 0; x < c.w; ++x)
                                 {
                                     o[x * 4 + 0] = s[x * 4 + 2];
                                     o[x * 4 + 1] = s[x * 4 + 1];
@@ -488,7 +488,7 @@ namespace
             Image frame_;
             bool has_frame_ = false;
     };
-} // namespace
+}
 
 std::unique_ptr<Capture> make_portal_capture()
 {

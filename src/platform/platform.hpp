@@ -2,7 +2,6 @@
 
 #include "capture/capture.hpp"
 #include "geometry.hpp"
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -24,11 +23,12 @@ enum class CursorKind
     ResizeSW,
 };
 
+// linux evdev key codes
 namespace keys
-{ // Linux evdev key codes
+{
     inline constexpr int Esc = 1, Q = 16, R = 19, Enter = 28, Space = 57;
     inline constexpr unsigned ModCtrl = 1u << 0;
-} // namespace keys
+}
 
 // implemented by the application; the platform drives it
 class AppHandler
@@ -49,7 +49,7 @@ class AppHandler
         virtual CursorKind cursor() const = 0;
 
         virtual int64_t next_deadline_ms() = 0; // absolute (now_ms clock) or -1
-        virtual void on_tick() = 0;             // after every loop iteration
+        virtual void on_tick() = 0; // after every loop iteration
         virtual bool should_quit() const = 0;
 };
 

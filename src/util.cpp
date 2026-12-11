@@ -1,23 +1,18 @@
 #include "util.hpp"
-
 #include <cerrno>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include <fstream>
-
 extern char **environ;
 
-// ---------------------------------------------------------------------------
-// Logging
-// ---------------------------------------------------------------------------
 namespace
 {
     bool g_verbose = false;
@@ -36,7 +31,7 @@ namespace
         vfprintf(stderr, fmt, ap);
         fputc('\n', stderr);
     }
-} // namespace
+}
 
 namespace logx
 {
@@ -67,16 +62,13 @@ namespace logx
     GIFREC_LOG_FN(warn, "[warn ]", "\033[33m", true)
     GIFREC_LOG_FN(error, "[error]", "\033[31m", true)
 #undef GIFREC_LOG_FN
-} // namespace logx
+}
 
-// ---------------------------------------------------------------------------
-// Time
-// ---------------------------------------------------------------------------
 int64_t now_ms()
 {
     timespec ts{};
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    return int64_t(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
 }
 
 std::string timestamp_for_filename()
@@ -89,9 +81,6 @@ std::string timestamp_for_filename()
     return buf;
 }
 
-// ---------------------------------------------------------------------------
-// Paths
-// ---------------------------------------------------------------------------
 std::string home_dir()
 {
     const char *h = getenv("HOME");
@@ -210,11 +199,11 @@ std::string uri_to_path(const std::string &uri)
         s = s.substr(7);
     }
     std::string out;
-    for (size_t i = 0; i < s.size(); i++)
+    for (size_t i = 0; i < s.size(); ++i)
     {
         if (s[i] == '%' && i + 2 < s.size())
         {
-            out += (char)strtol(s.substr(i + 1, 2).c_str(), nullptr, 16);
+            out += char(strtol(s.substr(i + 1, 2).c_str(), nullptr, 16));
             i += 2;
         }
         else
@@ -233,7 +222,7 @@ std::string path_to_uri(const std::string &path)
     {
         if (isalnum(c) || strchr("/-_.~", c))
         {
-            out += (char)c;
+            out += char(c);
         }
         else
         {
@@ -245,9 +234,6 @@ std::string path_to_uri(const std::string &path)
     return out;
 }
 
-// ---------------------------------------------------------------------------
-// Processes
-// ---------------------------------------------------------------------------
 std::string find_program(const std::string &name)
 {
     const char *path = getenv("PATH");
@@ -303,7 +289,9 @@ bool spawn_detached(const std::vector<std::string> &args)
         }
         std::vector<char *> argv;
         for (auto &a : args)
+        {
             argv.push_back(const_cast<char *>(a.c_str()));
+        }
         argv.push_back(nullptr);
         execvp(argv[0], argv.data());
         _exit(127);
@@ -313,9 +301,6 @@ bool spawn_detached(const std::vector<std::string> &args)
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-// ---------------------------------------------------------------------------
-// Strings
-// ---------------------------------------------------------------------------
 std::string strprintf(const char *fmt, ...)
 {
     va_list ap;
@@ -323,7 +308,7 @@ std::string strprintf(const char *fmt, ...)
     char buf[512];
     int n = vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    if (n < (int)sizeof buf)
+    if (n < int(sizeof buf))
     {
         return std::string(buf, n < 0 ? 0 : n);
     }
@@ -355,14 +340,11 @@ std::string format_duration(int64_t ms)
     int64_t s = ms / 1000;
     if (s >= 3600)
     {
-        return strprintf("%d:%02d:%02d", (int)(s / 3600), (int)(s / 60 % 60), (int)(s % 60));
+        return strprintf("%d:%02d:%02d", int(s / 3600), int(s / 60 % 60), int(s % 60));
     }
-    return strprintf("%d:%02d", (int)(s / 60), (int)(s % 60));
+    return strprintf("%d:%02d", int(s / 60), int(s % 60));
 }
 
-// ---------------------------------------------------------------------------
-// MainQueue
-// ---------------------------------------------------------------------------
 void MainQueue::post(Task t)
 {
     {
@@ -383,5 +365,7 @@ void MainQueue::drain()
         tasks.swap(tasks_);
     }
     for (auto &t : tasks)
+    {
         t();
+    }
 }

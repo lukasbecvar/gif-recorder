@@ -3,7 +3,6 @@
 #include "control.hpp"
 #include "platform/platform.hpp"
 #include "util.hpp"
-
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
@@ -86,12 +85,12 @@ namespace
         }
         return nullptr;
     }
-} // namespace
+}
 
 int main(int argc, char **argv)
 {
     std::string command, backend;
-    for (int i = 1; i < argc; i++)
+    for (int i = 1; i < argc; ++i)
     {
         std::string a = argv[i];
         if (a == "-s" || a == "--start")

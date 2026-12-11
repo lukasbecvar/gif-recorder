@@ -1,18 +1,14 @@
-// X11 screen capture: XShmGetImage of the root window (XGetImage without
-// MIT-SHM), with the mouse cursor composited from XFixes
+// screen capture with XShmGetImage of the root window (XGetImage without MIT-SHM), cursor from XFixes
 
 #include "capture/x11_capture.hpp"
 #include "util.hpp"
-
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/Xfixes.h>
-
+#include <cstring>
 #include <sys/ipc.h>
 #include <sys/shm.h>
-
-#include <cstring>
 
 namespace
 {
@@ -47,10 +43,10 @@ namespace
                     image_ = XShmCreateImage(dpy_, vis, depth, ZPixmap, nullptr, &shm_, rect_.w, rect_.h);
                     if (image_)
                     {
-                        shm_.shmid = shmget(IPC_PRIVATE, (size_t)image_->bytes_per_line * image_->height, IPC_CREAT | 0600);
-                        shm_.shmaddr = image_->data = (char *)shmat(shm_.shmid, nullptr, 0);
+                        shm_.shmid = shmget(IPC_PRIVATE, size_t(image_->bytes_per_line) * image_->height, IPC_CREAT | 0600);
+                        shm_.shmaddr = image_->data = static_cast<char *>(shmat(shm_.shmid, nullptr, 0));
                         shm_.readOnly = False;
-                        if (shm_.shmaddr == (char *)-1 || !XShmAttach(dpy_, &shm_))
+                        if (shm_.shmaddr == reinterpret_cast<char *>(-1) || !XShmAttach(dpy_, &shm_))
                         {
                             XDestroyImage(image_);
                             image_ = nullptr;
@@ -125,17 +121,19 @@ namespace
             void convert(XImage *img, Image &out)
             {
                 const bool fast = img->bits_per_pixel == 32 && img->red_mask == 0xFF0000 && img->green_mask == 0xFF00 && img->blue_mask == 0xFF && img->byte_order == LSBFirst;
-                for (int y = 0; y < rect_.h; y++)
+                for (int y = 0; y < rect_.h; ++y)
                 {
-                    uint8_t *o = out.data.data() + (size_t)y * rect_.w * 4;
+                    uint8_t *o = out.data.data() + size_t(y) * rect_.w * 4;
                     if (fast)
                     {
-                        memcpy(o, img->data + (size_t)y * img->bytes_per_line, (size_t)rect_.w * 4);
-                        for (int x = 0; x < rect_.w; x++)
+                        memcpy(o, img->data + size_t(y) * img->bytes_per_line, size_t(rect_.w) * 4);
+                        for (int x = 0; x < rect_.w; ++x)
+                        {
                             o[x * 4 + 3] = 255;
+                        }
                         continue;
                     }
-                    for (int x = 0; x < rect_.w; x++)
+                    for (int x = 0; x < rect_.w; ++x)
                     {
                         unsigned long p = XGetPixel(img, x, y);
                         auto channel = [p](unsigned long mask) -> uint8_t
@@ -146,7 +144,7 @@ namespace
                             }
                             int shift = __builtin_ctzl(mask);
                             unsigned long v = (p & mask) >> shift, max = mask >> shift;
-                            return (uint8_t)(v * 255 / max);
+                            return uint8_t(v * 255 / max);
                         };
                         o[x * 4 + 0] = channel(img->blue_mask);
                         o[x * 4 + 1] = channel(img->green_mask);
@@ -163,9 +161,11 @@ namespace
                 {
                     return;
                 }
-                std::vector<uint32_t> argb((size_t)ci->width * ci->height);
-                for (size_t i = 0; i < argb.size(); i++)
-                    argb[i] = (uint32_t)ci->pixels[i]; // unsigned long -> 32 bit
+                std::vector<uint32_t> argb(size_t(ci->width) * ci->height);
+                for (size_t i = 0; i < argb.size(); ++i)
+                {
+                    argb[i] = uint32_t(ci->pixels[i]); // unsigned long -> 32 bit
+                }
                 blend_argb(out, argb.data(), ci->width, ci->height, ci->x - ci->xhot - rect_.x, ci->y - ci->yhot - rect_.y);
                 XFree(ci);
             }
@@ -179,7 +179,7 @@ namespace
             XImage *image_ = nullptr;
             XShmSegmentInfo shm_{};
     };
-} // namespace
+}
 
 std::unique_ptr<Capture> make_x11_capture()
 {

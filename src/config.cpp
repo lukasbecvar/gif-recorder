@@ -1,6 +1,5 @@
 #include "config.hpp"
 #include "util.hpp"
-
 #include <cstdlib>
 #include <fstream>
 
@@ -8,10 +7,10 @@ const char *format_name(OutputFormat f)
 {
     switch (f)
     {
-    case OutputFormat::Gif: return "GIF";
-    case OutputFormat::Apng: return "APNG";
-    case OutputFormat::WebM: return "WebM";
-    case OutputFormat::Mp4: return "MP4";
+        case OutputFormat::Gif: return "GIF";
+        case OutputFormat::Apng: return "APNG";
+        case OutputFormat::WebM: return "WebM";
+        case OutputFormat::Mp4: return "MP4";
     }
     return "GIF";
 }
@@ -20,10 +19,10 @@ const char *format_extension(OutputFormat f)
 {
     switch (f)
     {
-    case OutputFormat::Gif: return "gif";
-    case OutputFormat::Apng: return "apng";
-    case OutputFormat::WebM: return "webm";
-    case OutputFormat::Mp4: return "mp4";
+        case OutputFormat::Gif: return "gif";
+        case OutputFormat::Apng: return "apng";
+        case OutputFormat::WebM: return "webm";
+        case OutputFormat::Mp4: return "mp4";
     }
     return "gif";
 }
@@ -33,42 +32,45 @@ bool format_needs_ffmpeg(OutputFormat f)
     return f != OutputFormat::Gif;
 }
 
-static OutputFormat parse_format(const std::string &s)
+namespace
 {
-    if (s == "apng")
+    OutputFormat parse_format(const std::string &s)
     {
-        return OutputFormat::Apng;
+        if (s == "apng")
+        {
+            return OutputFormat::Apng;
+        }
+        if (s == "webm")
+        {
+            return OutputFormat::WebM;
+        }
+        if (s == "mp4")
+        {
+            return OutputFormat::Mp4;
+        }
+        return OutputFormat::Gif;
     }
-    if (s == "webm")
-    {
-        return OutputFormat::WebM;
-    }
-    if (s == "mp4")
-    {
-        return OutputFormat::Mp4;
-    }
-    return OutputFormat::Gif;
-}
 
-static bool parse_bool(const std::string &s)
-{
-    return s == "1" || s == "true" || s == "yes";
-}
-
-static int clamp_int(const std::string &s, int lo, int hi, int def)
-{
-    char *end = nullptr;
-    long v = strtol(s.c_str(), &end, 10);
-    if (end == s.c_str())
+    bool parse_bool(const std::string &s)
     {
-        return def;
+        return s == "1" || s == "true" || s == "yes";
     }
-    return (int)std::clamp<long>(v, lo, hi);
-}
 
-static std::string config_path()
-{
-    return config_dir() + "/config.ini";
+    int clamp_int(const std::string &s, int lo, int hi, int def)
+    {
+        char *end = nullptr;
+        long v = strtol(s.c_str(), &end, 10);
+        if (end == s.c_str())
+        {
+            return def;
+        }
+        return int(std::clamp<long>(v, lo, hi));
+    }
+
+    std::string config_path()
+    {
+        return config_dir() + "/config.ini";
+    }
 }
 
 Config Config::load()

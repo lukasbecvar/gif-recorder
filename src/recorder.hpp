@@ -4,7 +4,6 @@
 #include "config.hpp"
 #include "encode/encode_worker.hpp"
 #include "util.hpp"
-
 #include <functional>
 #include <memory>
 #include <string>

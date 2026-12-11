@@ -4,18 +4,16 @@
 #include "ui/font.hpp"
 #include "ui/icon.hpp"
 #include "ui/theme.hpp"
-
-#include <sys/stat.h>
-
 #include <cmath>
 #include <iterator>
+#include <sys/stat.h>
 
 namespace
 {
-    constexpr int kHeader = (int)theme::header_height;
-    constexpr int kBorder = (int)theme::border;
-    constexpr int kGrab = 8;    // invisible resize band outside the frame
-    constexpr int kEdge = 6;    // resize band inside the frame
+    constexpr int kHeader = int(theme::header_height);
+    constexpr int kBorder = int(theme::border);
+    constexpr int kGrab = 8; // invisible resize band outside the frame
+    constexpr int kEdge = 6; // resize band inside the frame
     constexpr int kCorner = 18; // corner handles are larger
     constexpr int kMinW = 200, kMinH = 40;
     constexpr int64_t kStartGuardMs = 200; // let the compositor drop the countdown first
@@ -116,30 +114,33 @@ namespace
             lines.back() += "…";
         }
         for (auto &l : lines)
+        {
             while (Canvas::measure(f, size, l) > max_w && l.size() > 1)
             {
                 l.pop_back();
-                while (!l.empty() && ((unsigned char)l.back() & 0xC0) == 0x80)
+                while (!l.empty() && (static_cast<unsigned char>(l.back()) & 0xC0) == 0x80)
+                {
                     l.pop_back();
+                }
             }
+        }
         return lines;
     }
 
     int index_of(const int *values, int n, int v)
     {
         int best = 0;
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < n; ++i)
+        {
             if (std::abs(values[i] - v) < std::abs(values[best] - v))
             {
                 best = i;
             }
+        }
         return best;
     }
-} // namespace
+}
 
-// ===========================================================================
-// Construction / commands
-// ===========================================================================
 App::App(Platform &platform, Config &config, MainQueue &queue): platform_(platform), config_(config), queue_(queue), recorder_(queue)
 {
     has_ffmpeg_ = !find_program("ffmpeg").empty();
@@ -201,9 +202,6 @@ void App::redraw()
     platform_.request_redraw();
 }
 
-// ===========================================================================
-// Recording flow
-// ===========================================================================
 void App::toggle_recording()
 {
     if (state_ == State::Idle)
@@ -257,8 +255,7 @@ void App::on_capture_ready(bool ok, const std::string &error)
         {
             show_toast(error, true);
         }
-        // a remembered screen choice may be the cause (e.g. the wrong monitor
-        // was shared): forget it so the portal asks again next time
+        // a remembered screen choice may be the cause (wrong monitor shared), forget it so the portal asks again
         if (!config_.restore_token.empty())
         {
             config_.restore_token.clear();
@@ -278,7 +275,7 @@ void App::on_capture_ready(bool ok, const std::string &error)
         save_config();
     }
     state_ = State::Countdown;
-    countdown_end_ = now_ms() + (int64_t)config_.delay * 1000;
+    countdown_end_ = now_ms() + int64_t(config_.delay) * 1000;
     countdown_shown_ = -1;
     redraw();
 }
@@ -318,7 +315,7 @@ void App::on_saved(const EncodeWorker::Result &r)
     if (r.ok)
     {
         struct stat st{};
-        long long size = stat(r.path.c_str(), &st) == 0 ? (long long)st.st_size : 0;
+        long long size = stat(r.path.c_str(), &st) == 0 ? static_cast<long long>(st.st_size) : 0;
         logx::info("Saved %s (%s)", r.path.c_str(), human_size(size).c_str());
         show_toast(strprintf("Saved %s (%s)", file_name(r.path).c_str(), human_size(size).c_str()), false, r.path);
         if (config_.open_folder)
@@ -341,21 +338,21 @@ void App::request_quit()
 {
     switch (state_)
     {
-    case State::Idle:
-        save_config();
-        quit_now_ = true;
-        break;
-    case State::Preparing:
-    case State::Countdown:
-        quit_after_save_ = true;
-        cancel_recording();
-        save_config();
-        break;
-    case State::Recording:
-        quit_after_save_ = true;
-        stop_recording();
-        break;
-    case State::Encoding: quit_after_save_ = true; break;
+        case State::Idle:
+            save_config();
+            quit_now_ = true;
+            break;
+        case State::Preparing:
+        case State::Countdown:
+            quit_after_save_ = true;
+            cancel_recording();
+            save_config();
+            break;
+        case State::Recording:
+            quit_after_save_ = true;
+            stop_recording();
+            break;
+        case State::Encoding: quit_after_save_ = true; break;
     }
 }
 
@@ -387,107 +384,104 @@ void App::activate(W id, int index)
 {
     switch (id)
     {
-    case W::Record:
-        if (state_ == State::Idle)
-        {
-            start_recording();
-        }
-        else
-        {
-            stop_recording();
-        }
-        break;
-    case W::FormatArrow: set_popup(popup_ == Popup::FormatMenu ? Popup::None : Popup::FormatMenu); break;
-    case W::Menu: set_popup(popup_ == Popup::MainMenu ? Popup::None : Popup::MainMenu); break;
-    case W::Close: request_quit(); break;
-    case W::FormatItem:
-    case W::PrefFormat:
-        config_.format = (OutputFormat)index;
-        save_config();
-        if (id == W::FormatItem)
-        {
-            set_popup(Popup::None);
-        }
-        break;
-    case W::MenuPreferences: set_popup(Popup::Preferences); break;
-    case W::MenuOpenFolder:
-        set_popup(Popup::None);
-        make_dirs(config_.effective_save_dir());
-        portal::open_folder(config_.effective_save_dir());
-        break;
-    case W::MenuAbout: set_popup(Popup::About); break;
-    case W::MenuQuit:
-        set_popup(Popup::None);
-        request_quit();
-        break;
-    case W::PrefClose:
-    case W::AboutClose: set_popup(Popup::None); break;
-    case W::PrefFpsDec:
-    case W::PrefFpsInc:
-    {
-        constexpr int n = std::size(options::kFramerates);
-        int i = index_of(options::kFramerates, n, config_.framerate) + (id == W::PrefFpsInc ? 1 : -1);
-        config_.framerate = options::kFramerates[std::clamp(i, 0, n - 1)];
-        save_config();
-        break;
-    }
-    case W::PrefDelayDec:
-    case W::PrefDelayInc:
-        config_.delay = std::clamp(config_.delay + (id == W::PrefDelayInc ? 1 : -1), 0, options::kMaxDelay);
-        save_config();
-        break;
-    case W::PrefScaleDec:
-    case W::PrefScaleInc:
-    {
-        constexpr int n = std::size(options::kScales);
-        int i = index_of(options::kScales, n, config_.scale_percent) + (id == W::PrefScaleInc ? 1 : -1);
-        config_.scale_percent = options::kScales[std::clamp(i, 0, n - 1)];
-        save_config();
-        break;
-    }
-    case W::PrefCursor:
-        config_.capture_cursor = !config_.capture_cursor;
-        save_config();
-        break;
-    case W::PrefOpenFolder:
-        config_.open_folder = !config_.open_folder;
-        save_config();
-        break;
-    case W::PrefChangeDir:
-    {
-        MainQueue *q = &queue_;
-        portal::choose_folder_async(config_.effective_save_dir(), [this, q](std::string path)
-        {
-            q->post([this, path]
+        case W::Record:
+            if (state_ == State::Idle)
             {
-                if (path.empty())
-                {
-                    return;
-                }
-                config_.save_dir = path;
-                save_config();
-                redraw();
-            });
-        });
-        break;
-    }
-    case W::ToastShow:
-        if (!toast_.file.empty())
+                start_recording();
+            }
+            else
+            {
+                stop_recording();
+            }
+            break;
+        case W::FormatArrow: set_popup(popup_ == Popup::FormatMenu ? Popup::None : Popup::FormatMenu); break;
+        case W::Menu: set_popup(popup_ == Popup::MainMenu ? Popup::None : Popup::MainMenu); break;
+        case W::Close: request_quit(); break;
+        case W::FormatItem:
+        case W::PrefFormat:
+            config_.format = OutputFormat(index);
+            save_config();
+            if (id == W::FormatItem)
+            {
+                set_popup(Popup::None);
+            }
+            break;
+        case W::MenuPreferences: set_popup(Popup::Preferences); break;
+        case W::MenuOpenFolder:
+            set_popup(Popup::None);
+            make_dirs(config_.effective_save_dir());
+            portal::open_folder(config_.effective_save_dir());
+            break;
+        case W::MenuAbout: set_popup(Popup::About); break;
+        case W::MenuQuit:
+            set_popup(Popup::None);
+            request_quit();
+            break;
+        case W::PrefClose:
+        case W::AboutClose: set_popup(Popup::None); break;
+        case W::PrefFpsDec:
+        case W::PrefFpsInc:
         {
-            portal::show_in_file_manager(toast_.file);
+            constexpr int n = std::size(options::kFramerates);
+            int i = index_of(options::kFramerates, n, config_.framerate) + (id == W::PrefFpsInc ? 1 : -1);
+            config_.framerate = options::kFramerates[std::clamp(i, 0, n - 1)];
+            save_config();
         }
-        toast_.visible = false;
         break;
-    case W::ToastClose: toast_.visible = false; break;
-    case W::None:
-    case W::Panel: break;
+        case W::PrefDelayDec:
+        case W::PrefDelayInc:
+            config_.delay = std::clamp(config_.delay + (id == W::PrefDelayInc ? 1 : -1), 0, options::kMaxDelay);
+            save_config();
+            break;
+        case W::PrefScaleDec:
+        case W::PrefScaleInc:
+        {
+            constexpr int n = std::size(options::kScales);
+            int i = index_of(options::kScales, n, config_.scale_percent) + (id == W::PrefScaleInc ? 1 : -1);
+            config_.scale_percent = options::kScales[std::clamp(i, 0, n - 1)];
+            save_config();
+        }
+        break;
+        case W::PrefCursor:
+            config_.capture_cursor = !config_.capture_cursor;
+            save_config();
+            break;
+        case W::PrefOpenFolder:
+            config_.open_folder = !config_.open_folder;
+            save_config();
+            break;
+        case W::PrefChangeDir:
+        {
+            MainQueue *q = &queue_;
+            portal::choose_folder_async(config_.effective_save_dir(), [this, q](std::string path)
+            {
+                q->post([this, path]
+                {
+                    if (path.empty())
+                    {
+                        return;
+                    }
+                    config_.save_dir = path;
+                    save_config();
+                    redraw();
+                });
+            });
+        }
+        break;
+        case W::ToastShow:
+            if (!toast_.file.empty())
+            {
+                portal::show_in_file_manager(toast_.file);
+            }
+            toast_.visible = false;
+            break;
+        case W::ToastClose: toast_.visible = false; break;
+        case W::None:
+        case W::Panel: break;
     }
     redraw();
 }
 
-// ===========================================================================
-// Platform callbacks
-// ===========================================================================
 void App::on_configure(int width, int height)
 {
     bool first = !configured_;
@@ -515,15 +509,15 @@ void App::on_pointer_motion(double x, double y)
     py_ = y;
     if (drag_ == Drag::Move)
     {
-        region_.x = drag_start_.x + (int)std::lround(x - drag_x_);
-        region_.y = drag_start_.y + (int)std::lround(y - drag_y_);
+        region_.x = drag_start_.x + int(std::lround(x - drag_x_));
+        region_.y = drag_start_.y + int(std::lround(y - drag_y_));
         clamp_region();
         redraw();
     }
     else if (drag_ == Drag::Resize)
     {
         Rect r = drag_start_;
-        int dx = (int)std::lround(x - drag_x_), dy = (int)std::lround(y - drag_y_);
+        int dx = int(std::lround(x - drag_x_)), dy = int(std::lround(y - drag_y_));
         if (drag_edges_ & EdgeL)
         {
             int nx = std::clamp(r.x + dx, 0, r.right() - kMinW);
@@ -723,22 +717,22 @@ int64_t App::next_deadline_ms()
     };
     switch (state_)
     {
-    case State::Countdown:
-    {
-        int64_t left = countdown_end_ - now;
-        take(left <= 0 ? now : countdown_end_ - (left - 1) / 1000 * 1000);
+        case State::Countdown:
+        {
+            int64_t left = countdown_end_ - now;
+            take(left <= 0 ? now : countdown_end_ - (left - 1) / 1000 * 1000);
+        }
         break;
-    }
-    case State::Recording:
-    {
-        take(recorder_.next_deadline());
-        int64_t el = recorder_.elapsed_ms();
-        take(now + (1000 - el % 1000));
+        case State::Recording:
+        {
+            take(recorder_.next_deadline());
+            int64_t el = recorder_.elapsed_ms();
+            take(now + (1000 - el % 1000));
+        }
         break;
-    }
-    case State::Preparing:
-    case State::Encoding: take(now + 80); break;
-    case State::Idle: break;
+        case State::Preparing:
+        case State::Encoding: take(now + 80); break;
+        case State::Idle: break;
     }
     if (toast_.visible)
     {
@@ -772,7 +766,7 @@ void App::on_tick()
         }
         else
         {
-            int left = (int)((countdown_end_ - now + 999) / 1000);
+            int left = int((countdown_end_ - now + 999) / 1000);
             if (left != countdown_shown_)
             {
                 redraw();
@@ -800,9 +794,6 @@ void App::on_tick()
     }
 }
 
-// ===========================================================================
-// Geometry
-// ===========================================================================
 void App::clamp_region()
 {
     if (screen_w_ <= 0 || screen_h_ <= 0)
@@ -895,10 +886,12 @@ int App::edge_at(double x, double y) const
 const App::Hit *App::hit_at(double x, double y) const
 {
     for (auto it = hits_.rbegin(); it != hits_.rend(); ++it)
+    {
         if (it->rect.contains(x, y))
         {
             return &*it;
         }
+    }
     return nullptr;
 }
 
@@ -971,9 +964,6 @@ void App::regions(std::vector<Rect> &paint, std::vector<Rect> &input)
     }
 }
 
-// ===========================================================================
-// Painting
-// ===========================================================================
 void App::paint(Canvas &c)
 {
     build(&c);
@@ -996,11 +986,11 @@ void App::build(Canvas *c)
     }
     switch (popup_)
     {
-    case Popup::FormatMenu: build_format_menu(c); break;
-    case Popup::MainMenu: build_main_menu(c); break;
-    case Popup::Preferences: build_preferences(c); break;
-    case Popup::About: build_about(c); break;
-    case Popup::None: break;
+        case Popup::FormatMenu: build_format_menu(c); break;
+        case Popup::MainMenu: build_main_menu(c); break;
+        case Popup::Preferences: build_preferences(c); break;
+        case Popup::About: build_about(c); break;
+        case Popup::None: break;
     }
 }
 
@@ -1078,11 +1068,11 @@ std::string App::record_label() const
 {
     switch (state_)
     {
-    case State::Idle: return std::string("Record as ") + format_name(config_.format);
-    case State::Preparing:
-    case State::Countdown: return "Cancel";
-    case State::Recording: return "Stop";
-    case State::Encoding: return "Saving…";
+        case State::Idle: return std::string("Record as ") + format_name(config_.format);
+        case State::Preparing:
+        case State::Countdown: return "Cancel";
+        case State::Recording: return "Stop";
+        case State::Encoding: return "Saving…";
     }
     return {};
 }
@@ -1091,15 +1081,15 @@ std::string App::title_text() const
 {
     switch (state_)
     {
-    case State::Idle: return "GIF Recorder";
-    case State::Preparing: return "Waiting for screen…";
-    case State::Countdown:
-    {
-        int left = (int)std::max<int64_t>(1, (countdown_end_ - now_ms() + 999) / 1000);
-        return strprintf("Starting in %d…", left);
-    }
-    case State::Recording: return format_duration(recorder_.elapsed_ms());
-    case State::Encoding: return strprintf("Saving… %d %%", (int)std::lround(recorder_.progress() * 100));
+        case State::Idle: return "GIF Recorder";
+        case State::Preparing: return "Waiting for screen…";
+        case State::Countdown:
+        {
+            int left = int(std::max<int64_t>(1, (countdown_end_ - now_ms() + 999) / 1000));
+            return strprintf("Starting in %d…", left);
+        }
+        case State::Recording: return format_duration(recorder_.elapsed_ms());
+        case State::Encoding: return strprintf("Saving… %d %%", int(std::lround(recorder_.progress() * 100)));
     }
     return {};
 }
@@ -1108,11 +1098,11 @@ std::string App::subtitle_text() const
 {
     switch (state_)
     {
-    case State::Idle: return strprintf("%d × %d", region_.w, region_.h);
-    case State::Preparing: return "Pick the screen to share";
-    case State::Countdown: return "Esc to cancel";
-    case State::Recording: return strprintf("%s · %d fps · %d frames", format_name(config_.format), config_.framerate, recorder_.frames());
-    case State::Encoding: return pretty_path(parent_dir(recorder_.output_path()));
+        case State::Idle: return strprintf("%d × %d", region_.w, region_.h);
+        case State::Preparing: return "Pick the screen to share";
+        case State::Countdown: return "Esc to cancel";
+        case State::Recording: return strprintf("%s · %d fps · %d frames", format_name(config_.format), config_.framerate, recorder_.frames());
+        case State::Encoding: return pretty_path(parent_dir(recorder_.output_path()));
     }
     return {};
 }
@@ -1123,8 +1113,8 @@ void App::spinner(Canvas *c, double cx, double cy, double r, Color color)
     {
         return;
     }
-    int phase = (int)((now_ms() - spinner_start_) / 80) % 8;
-    for (int i = 0; i < 8; i++)
+    int phase = int((now_ms() - spinner_start_) / 80) % 8;
+    for (int i = 0; i < 8; ++i)
     {
         double a = i * M_PI / 4 - M_PI / 2;
         double alpha = 0.25 + 0.75 * (((i - phase + 8) % 8) / 7.0);
@@ -1146,7 +1136,7 @@ void App::build_header(Canvas *c)
     std::string label = record_label();
     double text_w = Canvas::measure(bold(), theme::font_ui, label);
     int arrow_w = state_ == State::Idle ? 26 : 0;
-    int full_w = (int)std::ceil(12 + 12 + 8 + text_w + 14);
+    int full_w = int(std::ceil(12 + 12 + 8 + text_w + 14));
     int avail = menu_btn_.x - 8 - (h.x + pad) - arrow_w;
     bool compact = full_w > avail;
     int rec_w = compact ? 40 : full_w;
@@ -1167,7 +1157,7 @@ void App::build_header(Canvas *c)
         return;
     }
 
-    // --- record button
+    // record button
     Color bg = theme::button, bg_h = theme::button_hover, bg_p = theme::button_pressed;
     if (state_ == State::Recording)
     {
@@ -1199,16 +1189,16 @@ void App::build_header(Canvas *c)
     double icy = record_btn_.y + record_btn_.h / 2.0;
     switch (state_)
     {
-    case State::Idle: c->fill_circle(icx, icy, 6, theme::red); break;
-    case State::Encoding: spinner(c, icx, icy, 6, theme::text); break;
-    default: c->fill_rounded(RectF(icx - 5, icy - 5, 10, 10), 1, theme::text); break;
+        case State::Idle: c->fill_circle(icx, icy, 6, theme::red); break;
+        case State::Encoding: spinner(c, icx, icy, 6, theme::text); break;
+        default: c->fill_rounded(RectF(icx - 5, icy - 5, 10, 10), 1, theme::text); break;
     }
     if (!compact)
     {
         c->text(bold(), theme::font_ui, icx + 6 + 8, icy, label, fg);
     }
 
-    // --- menu + close (flat)
+    // menu + close (flat)
     paint_button(c, W::Menu, 0, menu_btn_, theme::none, theme::flat_hover, theme::flat_pressed, theme::radius_control);
     if (popup_ == Popup::MainMenu)
     {
@@ -1216,15 +1206,17 @@ void App::build_header(Canvas *c)
     }
     Color mc = state_ == State::Idle ? theme::text : theme::text_disabled;
     double mx = menu_btn_.x + menu_btn_.w / 2.0, my = menu_btn_.y + menu_btn_.h / 2.0;
-    for (int i = -1; i <= 1; i++)
+    for (int i = -1; i <= 1; ++i)
+    {
         c->line(mx - 7, my + i * 5, mx + 7, my + i * 5, 1.8, mc);
+    }
 
     paint_button(c, W::Close, 0, close_btn_, theme::none, theme::red.alpha(0.85), theme::red_pressed, theme::radius_control);
     double cx = close_btn_.x + close_btn_.w / 2.0, cy = close_btn_.y + close_btn_.h / 2.0;
     c->line(cx - 5, cy - 5, cx + 5, cy + 5, 1.8, theme::text);
     c->line(cx - 5, cy + 5, cx + 5, cy - 5, 1.8, theme::text);
 
-    // --- title / subtitle (centred between the button groups)
+    // title / subtitle, centred between the button groups
     double left = (arrow_w ? arrow_btn_.right() : record_btn_.right()) + 10;
     double right = menu_btn_.x - 10;
     double center = h.x + h.w / 2.0;
@@ -1269,7 +1261,7 @@ void App::build_header(Canvas *c)
         }
     }
 
-    // --- progress bar while saving
+    // progress bar while saving
     if (state_ == State::Encoding)
     {
         double p = recorder_.progress();
@@ -1281,7 +1273,7 @@ void App::build_header(Canvas *c)
 
 void App::build_countdown(Canvas *c)
 {
-    int left = (int)((countdown_end_ - now_ms() + 999) / 1000);
+    int left = int((countdown_end_ - now_ms() + 999) / 1000);
     countdown_shown_ = left;
     if (left <= 0 || region_.w < 110 || region_.h < 110)
     {
@@ -1325,14 +1317,17 @@ void App::menu_item(Canvas *c, W id, int index, const Rect &r, const std::string
     }
 }
 
-static void paint_panel(Canvas *c, const Rect &r, double radius)
+namespace
 {
-    if (!c)
+    void paint_panel(Canvas *c, const Rect &r, double radius)
     {
-        return;
+        if (!c)
+        {
+            return;
+        }
+        c->fill_rounded(RectF(r.x - 1, r.y - 1, r.w + 2, r.h + 2), radius + 1, theme::popup_outline);
+        c->fill_rounded(r, radius, theme::popup);
     }
-    c->fill_rounded(RectF(r.x - 1, r.y - 1, r.w + 2, r.h + 2), radius + 1, theme::popup_outline);
-    c->fill_rounded(r, radius, theme::popup);
 }
 
 void App::build_format_menu(Canvas *c)
@@ -1342,9 +1337,9 @@ void App::build_format_menu(Canvas *c)
     popup_rect_ = popup_rect(anchor, w, n * item_h + 12, false);
     add_hit(W::Panel, 0, popup_rect_);
     paint_panel(c, popup_rect_, theme::radius_panel);
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < n; ++i)
     {
-        OutputFormat f = (OutputFormat)i;
+        OutputFormat f = OutputFormat(i);
         bool needs = format_needs_ffmpeg(f);
         bool enabled = !needs || has_ffmpeg_;
         std::string detail = !needs ? "built-in" : has_ffmpeg_ ? "via ffmpeg" : "needs ffmpeg";
@@ -1465,9 +1460,9 @@ void App::build_preferences(Canvas *c)
         {
             c->fill_rounded(RectF(x0, cy - 14, sw * n, 28), theme::radius_control, theme::button);
         }
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < n; ++i)
         {
-            OutputFormat f = (OutputFormat)i;
+            OutputFormat f = OutputFormat(i);
             bool enabled = !format_needs_ffmpeg(f) || has_ffmpeg_;
             Rect r = RectF(x0 + i * sw, cy - 14, sw, 28).to_rect();
             add_hit(W::PrefFormat, i, r, enabled);
@@ -1576,7 +1571,7 @@ void App::build_toast(Canvas *c)
     const double text_w = w - 16 - 26 - buttons - 16;
     auto lines = wrap(regular(), theme::font_ui, toast_.text, text_w, 4);
     const int line_h = 18;
-    const int h = std::max(46, (int)lines.size() * line_h + 24);
+    const int h = std::max(46, int(lines.size()) * line_h + 24);
 
     int x = region_.x + (region_.w - w) / 2;
     int y;
@@ -1597,8 +1592,8 @@ void App::build_toast(Canvas *c)
     toast_rect_ = {x, y, w, h};
 
     double cy = y + h / 2.0;
-    Rect close{x + w - 8 - 28, (int)cy - 14, 28, 28};
-    Rect show{close.x - 6 - 64, (int)cy - 14, 64, 28};
+    Rect close{x + w - 8 - 28, int(cy) - 14, 28, 28};
+    Rect show{close.x - 6 - 64, int(cy) - 14, 64, 28};
     add_hit(W::Panel, 0, toast_rect_);
     if (has_file)
     {
@@ -1626,8 +1621,10 @@ void App::build_toast(Canvas *c)
         c->line(icx - 1, cy + 3, icx + 4.5, cy - 3.5, 1.8, theme::text);
     }
     double ty = cy - (lines.size() - 1) * line_h / 2.0;
-    for (size_t i = 0; i < lines.size(); i++)
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
         c->text(regular(), theme::font_ui, x + 16 + 26, ty + i * line_h, lines[i], theme::text);
+    }
 
     if (has_file)
     {

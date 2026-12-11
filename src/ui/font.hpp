@@ -15,9 +15,9 @@ class UiFont
     public:
         struct Glyph
         {
-            int w = 0, h = 0;       // bitmap size
+            int w = 0, h = 0; // bitmap size
             int xoff = 0, yoff = 0; // offset of the bitmap from the pen position
-            float advance = 0;      // horizontal advance
+            float advance = 0; // horizontal advance
             std::vector<uint8_t> bitmap;
         };
 

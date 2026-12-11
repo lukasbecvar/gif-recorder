@@ -26,11 +26,11 @@ class Capture
 
         virtual ~Capture() = default;
         virtual void start(const CaptureTarget &target, ReadyFn ready) = 0;
-        
+
         // copies the most recent frame; returns false if none arrived yet
         virtual bool grab(Image &out) = 0;
         virtual void stop() = 0;
-        
+
         // a new restore token handed out by the portal (empty if none)
         virtual std::string restore_token() const { return {}; }
 };

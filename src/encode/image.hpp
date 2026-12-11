@@ -16,7 +16,7 @@ struct Image
     {
         width = w;
         height = h;
-        data.resize((size_t)w * h * 4);
+        data.resize(size_t(w) * h * 4);
     }
 };
 

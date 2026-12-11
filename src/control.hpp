@@ -1,10 +1,8 @@
 #pragma once
 
-// single instance control over a Unix socket in $XDG_RUNTIME_DIR, so that
-// `gif-recorder --toggle` can be bound to a global keyboard shortcut
+// single instance control over a unix socket in $XDG_RUNTIME_DIR, for `gif-recorder --toggle` on a global shortcut
 
 #include "util.hpp"
-
 #include <atomic>
 #include <functional>
 #include <string>

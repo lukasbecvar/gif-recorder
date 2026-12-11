@@ -1,15 +1,10 @@
-// native animated GIF encoder.
-//
-//  * every frame gets its own 256 colour palette (median cut, or the exact
-//    colours when there are few enough of them - typical for UI recordings)
-//  * only the bounding box of pixels that changed since the previous frame is
-//    stored; unchanged pixels inside the box become transparent, which keeps
-//    files small and avoids palette flicker on static content
-//  * identical consecutive frames are merged by extending the frame delay
+// native animated gif encoder
+//  palette: own 256 colours per frame, median cut or exact colours when few enough
+//  delta: only the bounding box of changed pixels, unchanged ones transparent (small files, no palette flicker)
+//  merge: identical consecutive frames extend the frame delay
 
 #include "encode/encoder.hpp"
 #include "util.hpp"
-
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -28,12 +23,10 @@ namespace
 
     inline uint32_t pack(uint8_t r, uint8_t g, uint8_t b)
     {
-        return (uint32_t)r << 16 | (uint32_t)g << 8 | b;
+        return uint32_t(r) << 16 | uint32_t(g) << 8 | b;
     }
 
-    // ---------------------------------------------------------------------------
-    // Median cut quantiser on a 6-6-6 bit histogram
-    // ---------------------------------------------------------------------------
+    // median cut quantiser on a 6-6-6 bit histogram
     class Quantizer
     {
         public:
@@ -44,18 +37,20 @@ namespace
                 exact_.clear();
                 for (uint32_t c : colors)
                 {
-                    if (exact_.size() > (size_t)max_colors)
+                    if (exact_.size() > size_t(max_colors))
                     {
                         break;
                     }
                     exact_.emplace(c, 0);
                 }
-                if (exact_.size() <= (size_t)max_colors)
+                if (exact_.size() <= size_t(max_colors))
                 {
                     std::vector<Rgb> pal;
                     pal.reserve(exact_.size());
                     for (auto &[c, _] : exact_)
-                        pal.push_back({(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c});
+                    {
+                        pal.push_back({uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)});
+                    }
                     return pal;
                 }
 
@@ -71,11 +66,13 @@ namespace
                     bin.b += b;
                 }
                 entries_.clear();
-                for (uint32_t i = 0; i < hist_.size(); i++)
+                for (uint32_t i = 0; i < hist_.size(); ++i)
+                {
                     if (hist_[i].count)
                     {
                         entries_.push_back(i);
                     }
+                }
 
                 // 3. split boxes
                 struct Box
@@ -89,11 +86,11 @@ namespace
                 {
                     int lo[3] = {63, 63, 63}, hi[3] = {0, 0, 0};
                     uint64_t w = 0;
-                    for (size_t i = begin; i < end; i++)
+                    for (size_t i = begin; i < end; ++i)
                     {
                         uint32_t e = entries_[i];
-                        int v[3] = {(int)(e >> 12 & 63), (int)(e >> 6 & 63), (int)(e & 63)};
-                        for (int k = 0; k < 3; k++)
+                        int v[3] = {int(e >> 12 & 63), int(e >> 6 & 63), int(e & 63)};
+                        for (int k = 0; k < 3; ++k)
                         {
                             lo[k] = std::min(lo[k], v[k]);
                             hi[k] = std::max(hi[k], v[k]);
@@ -107,22 +104,22 @@ namespace
                 };
 
                 std::vector<Box> boxes{describe(0, entries_.size())};
-                while ((int)boxes.size() < max_colors)
+                while (int(boxes.size()) < max_colors)
                 {
                     // pick the box with the largest (range * sqrt-ish weight)
                     int best = -1;
                     double best_score = 0;
-                    for (size_t i = 0; i < boxes.size(); i++)
+                    for (size_t i = 0; i < boxes.size(); ++i)
                     {
                         if (boxes[i].end - boxes[i].begin < 2)
                         {
                             continue;
                         }
-                        double score = boxes[i].range * std::sqrt((double)boxes[i].weight);
+                        double score = boxes[i].range * std::sqrt(double(boxes[i].weight));
                         if (score > best_score)
                         {
                             best_score = score;
-                            best = (int)i;
+                            best = int(i);
                         }
                     }
                     if (best < 0)
@@ -134,7 +131,7 @@ namespace
                     std::sort(entries_.begin() + box.begin, entries_.begin() + box.end, [shift](uint32_t a, uint32_t b) { return (a >> shift & 63) < (b >> shift & 63); });
                     uint64_t half = box.weight / 2, acc = 0;
                     size_t mid = box.begin;
-                    for (; mid < box.end - 1; mid++)
+                    for (; mid < box.end - 1; ++mid)
                     {
                         acc += hist_[entries_[mid]].count;
                         if (acc >= half)
@@ -153,7 +150,7 @@ namespace
                 for (auto &box : boxes)
                 {
                     uint64_t n = 0, r = 0, g = 0, b = 0;
-                    for (size_t i = box.begin; i < box.end; i++)
+                    for (size_t i = box.begin; i < box.end; ++i)
                     {
                         const Bin &bin = hist_[entries_[i]];
                         n += bin.count;
@@ -165,7 +162,7 @@ namespace
                     {
                         continue;
                     }
-                    pal.push_back({(uint8_t)((r + n / 2) / n), (uint8_t)((g + n / 2) / n), (uint8_t)((b + n / 2) / n)});
+                    pal.push_back({uint8_t((r + n / 2) / n), uint8_t((g + n / 2) / n), uint8_t((b + n / 2) / n)});
                 }
                 return pal;
             }
@@ -192,8 +189,10 @@ namespace
                 exact_.clear();
                 if (pal.size() <= 255)
                 {
-                    for (size_t i = 0; i < pal.size(); i++)
-                        exact_.emplace(pack(pal[i].r, pal[i].g, pal[i].b), (uint8_t)i);
+                    for (size_t i = 0; i < pal.size(); ++i)
+                    {
+                        exact_.emplace(pack(pal[i].r, pal[i].g, pal[i].b), uint8_t(i));
+                    }
                 }
                 cache_.assign(1 << 18, -1);
             }
@@ -210,22 +209,22 @@ namespace
                 int16_t &slot = cache_[key];
                 if (slot >= 0)
                 {
-                    return (uint8_t)slot;
+                    return uint8_t(slot);
                 }
                 int best = 0, best_d = INT32_MAX;
                 const auto &pal = *pal_;
-                for (size_t i = 0; i < pal.size(); i++)
+                for (size_t i = 0; i < pal.size(); ++i)
                 {
-                    int dr = (int)pal[i].r - (int)r, dg = (int)pal[i].g - (int)g, db = (int)pal[i].b - (int)b;
+                    int dr = int(pal[i].r) - int(r), dg = int(pal[i].g) - int(g), db = int(pal[i].b) - int(b);
                     int d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
                     if (d < best_d)
                     {
                         best_d = d;
-                        best = (int)i;
+                        best = int(i);
                     }
                 }
-                slot = (int16_t)best;
-                return (uint8_t)best;
+                slot = int16_t(best);
+                return uint8_t(best);
             }
 
         private:
@@ -234,9 +233,7 @@ namespace
             std::vector<int16_t> cache_;
     };
 
-    // ---------------------------------------------------------------------------
-    // LZW (GIF flavour)
-    // ---------------------------------------------------------------------------
+    // lzw, gif flavour
     class LzwWriter
     {
         public:
@@ -252,11 +249,11 @@ namespace
                 int max_code = eoi;
                 dict_.assign(4096 * 256, 0);
 
-                out.push_back((uint8_t)min_code_size);
+                out.push_back(uint8_t(min_code_size));
                 write_code(clear, code_size);
 
                 int cur = -1;
-                for (size_t i = 0; i < n; i++)
+                for (size_t i = 0; i < n; ++i)
                 {
                     uint8_t k = idx[i];
                     if (cur < 0)
@@ -264,7 +261,7 @@ namespace
                         cur = k;
                         continue;
                     }
-                    uint16_t &next = dict_[(size_t)cur * 256 + k];
+                    uint16_t &next = dict_[size_t(cur) * 256 + k];
                     if (next)
                     {
                         cur = next;
@@ -292,7 +289,7 @@ namespace
                 write_code(eoi, code_size);
                 if (nbits_ > 0)
                 {
-                    push_byte((uint8_t)(bits_ & 0xFF));
+                    push_byte(uint8_t(bits_ & 0xFF));
                 }
                 flush_block();
                 out.push_back(0); // block terminator
@@ -301,11 +298,11 @@ namespace
         private:
             void write_code(int code, int size)
             {
-                bits_ |= (uint32_t)code << nbits_;
+                bits_ |= uint32_t(code) << nbits_;
                 nbits_ += size;
                 while (nbits_ >= 8)
                 {
-                    push_byte((uint8_t)(bits_ & 0xFF));
+                    push_byte(uint8_t(bits_ & 0xFF));
                     bits_ >>= 8;
                     nbits_ -= 8;
                 }
@@ -326,7 +323,7 @@ namespace
                 {
                     return;
                 }
-                out_->push_back((uint8_t)block_.size());
+                out_->push_back(uint8_t(block_.size()));
                 out_->insert(out_->end(), block_.begin(), block_.end());
                 block_.clear();
             }
@@ -338,9 +335,6 @@ namespace
             int nbits_ = 0;
     };
 
-    // ---------------------------------------------------------------------------
-    // Encoder
-    // ---------------------------------------------------------------------------
     class GifEncoder final : public Encoder
     {
         public:
@@ -357,13 +351,13 @@ namespace
                 w_ = std::min(w, 65535);
                 h_ = std::min(h, 65535);
                 default_delay_ms_ = 1000 / std::max(1, fps);
-                prev_.assign((size_t)w_ * h_, 0);
+                prev_.assign(size_t(w_) * h_, 0);
 
                 std::vector<uint8_t> hdr = {'G', 'I', 'F', '8', '9', 'a'};
                 put16(hdr, w_);
                 put16(hdr, h_);
                 hdr.insert(hdr.end(), {0x00, 0x00, 0x00}); // no global colour table
-                // NETSCAPE2.0 application extension: loop forever
+                // loop forever (NETSCAPE2.0 application extension)
                 const char *app = "NETSCAPE2.0";
                 hdr.insert(hdr.end(), {0x21, 0xFF, 0x0B});
                 hdr.insert(hdr.end(), app, app + 11);
@@ -378,10 +372,12 @@ namespace
                     error = "Frame size changed during recording";
                     return false;
                 }
-                std::vector<uint32_t> cur((size_t)w_ * h_);
+                std::vector<uint32_t> cur(size_t(w_) * h_);
                 const uint8_t *p = img.data.data();
-                for (size_t i = 0; i < cur.size(); i++, p += 4)
+                for (size_t i = 0; i < cur.size(); ++i, p += 4)
+                {
                     cur[i] = pack(p[2], p[1], p[0]);
+                }
 
                 last_seen_ts_ = img.timestamp_ms;
                 if (has_pending_)
@@ -392,7 +388,7 @@ namespace
                     }
                     if (img.timestamp_ms - pending_ts_ < 20)
                     {
-                        // GIF can't show frames shorter than 20 ms reliably: replace
+                        // frames under 20 ms are unreliable in gif: replace
                         pending_.swap(cur);
                         return true;
                     }
@@ -444,8 +440,8 @@ namespace
         private:
             static void put16(std::vector<uint8_t> &v, int x)
             {
-                v.push_back((uint8_t)(x & 0xFF));
-                v.push_back((uint8_t)(x >> 8 & 0xFF));
+                v.push_back(uint8_t(x & 0xFF));
+                v.push_back(uint8_t(x >> 8 & 0xFF));
             }
 
             bool write(const std::vector<uint8_t> &v, std::string &error)
@@ -463,7 +459,7 @@ namespace
             {
                 // delay in centiseconds, accumulated so rounding errors don't drift
                 int64_t end_cs = (end_ts + 5) / 10;
-                int delay = (int)std::clamp<int64_t>(end_cs - written_cs_, 2, 65535);
+                int delay = int(std::clamp<int64_t>(end_cs - written_cs_, 2, 65535));
                 written_cs_ += delay;
 
                 // bounding box of the changes
@@ -474,26 +470,31 @@ namespace
                     y0 = h_;
                     x1 = -1;
                     y1 = -1;
-                    for (int y = 0; y < h_; y++)
+                    for (int y = 0; y < h_; ++y)
                     {
-                        const uint32_t *a = frame.data() + (size_t)y * w_;
-                        const uint32_t *b = prev_.data() + (size_t)y * w_;
-                        if (memcmp(a, b, (size_t)w_ * 4) == 0)
+                        const uint32_t *a = frame.data() + size_t(y) * w_;
+                        const uint32_t *b = prev_.data() + size_t(y) * w_;
+                        if (memcmp(a, b, size_t(w_) * 4) == 0)
                         {
                             continue;
                         }
                         int l = 0, r = w_ - 1;
                         while (a[l] == b[l])
+                        {
                             l++;
+                        }
                         while (a[r] == b[r])
+                        {
                             r--;
+                        }
                         x0 = std::min(x0, l);
                         x1 = std::max(x1, r + 1);
                         y0 = std::min(y0, y);
                         y1 = y + 1;
                     }
+                    // nothing changed: 1x1 transparent frame
                     if (x1 < 0)
-                    { // nothing changed: 1x1 transparent frame
+                    {
                         x0 = y0 = 0;
                         x1 = y1 = 1;
                     }
@@ -502,25 +503,28 @@ namespace
 
                 // palette from the changed pixels
                 colors_.clear();
-                for (int y = y0; y < y1; y++)
-                    for (int x = x0; x < x1; x++)
+                for (int y = y0; y < y1; ++y)
+                {
+                    for (int x = x0; x < x1; ++x)
                     {
-                        size_t i = (size_t)y * w_ + x;
+                        size_t i = size_t(y) * w_ + x;
                         if (first_ || frame[i] != prev_[i])
                         {
                             colors_.push_back(frame[i]);
                         }
                     }
+                }
                 const bool transparency = !first_;
                 std::vector<Rgb> pal = colors_.empty() ? std::vector<Rgb>{{0, 0, 0}} : quant_.build(colors_, transparency ? 255 : 256);
                 mapper_.reset(pal);
 
-                indices_.resize((size_t)bw * bh);
+                indices_.resize(size_t(bw) * bh);
                 uint8_t *out = indices_.data();
-                for (int y = y0; y < y1; y++)
-                    for (int x = x0; x < x1; x++)
+                for (int y = y0; y < y1; ++y)
+                {
+                    for (int x = x0; x < x1; ++x)
                     {
-                        size_t i = (size_t)y * w_ + x;
+                        size_t i = size_t(y) * w_ + x;
                         if (!first_ && frame[i] == prev_[i])
                         {
                             *out++ = kTransparent;
@@ -531,13 +535,14 @@ namespace
                             prev_[i] = frame[i];
                         }
                     }
+                }
 
                 buf_.clear();
                 // graphic control extension
                 buf_.insert(buf_.end(), {0x21, 0xF9, 0x04});
-                buf_.push_back((uint8_t)((1 << 2) | (transparency ? 1 : 0))); // disposal: keep
+                buf_.push_back(uint8_t((1 << 2) | (transparency ? 1 : 0))); // disposal: keep
                 put16(buf_, delay);
-                buf_.push_back(transparency ? (uint8_t)kTransparent : 0);
+                buf_.push_back(transparency ? uint8_t(kTransparent) : 0);
                 buf_.push_back(0);
                 // image descriptor with a 256 entry local colour table
                 buf_.push_back(0x2C);
@@ -546,9 +551,9 @@ namespace
                 put16(buf_, bw);
                 put16(buf_, bh);
                 buf_.push_back(0x80 | 7);
-                for (int i = 0; i < 256; i++)
+                for (int i = 0; i < 256; ++i)
                 {
-                    Rgb c = i < (int)pal.size() ? pal[i] : Rgb{0, 0, 0};
+                    Rgb c = i < int(pal.size()) ? pal[i] : Rgb{0, 0, 0};
                     buf_.insert(buf_.end(), {c.r, c.g, c.b});
                 }
                 lzw_.encode(indices_.data(), indices_.size(), 8, buf_);
@@ -570,7 +575,7 @@ namespace
             Mapper mapper_;
             LzwWriter lzw_;
     };
-} // namespace
+}
 
 std::unique_ptr<Encoder> make_gif_encoder()
 {

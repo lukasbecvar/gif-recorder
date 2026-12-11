@@ -1,28 +1,20 @@
-// X11 backend.
-//
-// One override-redirect window covering the whole root window; its bounding
-// and input shapes (XShape) are set to the UI areas only, so everything else -
-// including the recording area - is literally not part of the window; this
-// works with and without a compositing manager
+// x11 backend: one override-redirect window over the root, XShape limits it to the ui areas (no compositor needed)
 
 #include "capture/x11_capture.hpp"
 #include "platform/platform.hpp"
 #include "ui/canvas.hpp"
 #include "ui/icon.hpp"
 #include "util.hpp"
-
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 #include <X11/extensions/shape.h>
-
+#include <cerrno>
+#include <cstring>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
-
-#include <cerrno>
-#include <cstring>
 
 namespace
 {
@@ -99,7 +91,7 @@ namespace
         width_ = DisplayWidth(dpy_, screen_);
         height_ = DisplayHeight(dpy_, screen_);
 
-        // ARGB visual when a compositor runs (smooth rounded corners)
+        // 32-bit ARGB visual when a compositor runs (smooth rounded corners)
         char cm_name[32];
         snprintf(cm_name, sizeof cm_name, "_NET_WM_CM_S%d", screen_);
         bool composited = XGetSelectionOwner(dpy_, XInternAtom(dpy_, cm_name, False)) != None;
@@ -133,8 +125,8 @@ namespace
         XShapeCombineRectangles(dpy_, win_, ShapeInput, 0, 0, nullptr, 0, ShapeSet, Unsorted);
         XMapRaised(dpy_, win_);
 
-        pixels_.assign((size_t)width_ * height_, 0);
-        image_ = XCreateImage(dpy_, visual_, depth_, ZPixmap, 0, (char *)pixels_.data(), width_, height_, 32, width_ * 4);
+        pixels_.assign(size_t(width_) * height_, 0);
+        image_ = XCreateImage(dpy_, visual_, depth_, ZPixmap, 0, reinterpret_cast<char *>(pixels_.data()), width_, height_, 32, width_ * 4);
         if (!image_)
         {
             error = "XCreateImage failed";
@@ -143,8 +135,10 @@ namespace
         gc_ = XCreateGC(dpy_, win_, 0, nullptr);
 
         const unsigned shapes[10] = {XC_left_ptr, XC_fleur, XC_top_side, XC_bottom_side, XC_right_side, XC_left_side, XC_top_right_corner, XC_top_left_corner, XC_bottom_right_corner, XC_bottom_left_corner};
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < 10; ++i)
+        {
             cursors_[i] = XCreateFontCursor(dpy_, shapes[i]);
+        }
 
         create_taskbar_proxy();
         wake_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
@@ -152,8 +146,7 @@ namespace
         return true;
     }
 
-    // override-redirect windows are invisible to the window manager, so a tiny
-    // managed window with an empty shape represents the app in the taskbar
+    // override-redirect windows are invisible to the wm, a tiny managed window with an empty shape is the taskbar entry
     void X11Platform::create_taskbar_proxy()
     {
         XSetWindowAttributes attrs{};
@@ -168,12 +161,13 @@ namespace
         XSetClassHint(dpy_, proxy_, &hint);
         XStoreName(dpy_, proxy_, "GIF Recorder");
         const char *title = "GIF Recorder";
-        XChangeProperty(dpy_, proxy_, XInternAtom(dpy_, "_NET_WM_NAME", False), XInternAtom(dpy_, "UTF8_STRING", False), 8, PropModeReplace, (const unsigned char *)title, (int)strlen(title));
+        XChangeProperty(dpy_, proxy_, XInternAtom(dpy_, "_NET_WM_NAME", False), XInternAtom(dpy_, "UTF8_STRING", False), 8, PropModeReplace, reinterpret_cast<const unsigned char *>(title), int(strlen(title)));
 
         // no decorations
-        long motif[5] = {2 /* MWM_HINTS_DECORATIONS */, 0, 0, 0, 0};
+        constexpr long kMwmHintsDecorations = 2;
+        long motif[5] = {kMwmHintsDecorations, 0, 0, 0, 0};
         Atom mwm = XInternAtom(dpy_, "_MOTIF_WM_HINTS", False);
-        XChangeProperty(dpy_, proxy_, mwm, mwm, 32, PropModeReplace, (unsigned char *)motif, 5);
+        XChangeProperty(dpy_, proxy_, mwm, mwm, 32, PropModeReplace, reinterpret_cast<unsigned char *>(motif), 5);
 
         // icon: _NET_WM_ICON wants non-premultiplied ARGB, one `long` per value
         std::vector<long> icon;
@@ -190,10 +184,10 @@ namespace
                     uint32_t r = ((p >> 16 & 0xFF) * 255 + a / 2) / a, g = ((p >> 8 & 0xFF) * 255 + a / 2) / a, b = ((p & 0xFF) * 255 + a / 2) / a;
                     p = a << 24 | std::min(r, 255u) << 16 | std::min(g, 255u) << 8 | std::min(b, 255u);
                 }
-                icon.push_back((long)p);
+                icon.push_back(long(p));
             }
         }
-        XChangeProperty(dpy_, proxy_, XInternAtom(dpy_, "_NET_WM_ICON", False), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)icon.data(), (int)icon.size());
+        XChangeProperty(dpy_, proxy_, XInternAtom(dpy_, "_NET_WM_ICON", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(icon.data()), int(icon.size()));
 
         wm_delete_ = XInternAtom(dpy_, "WM_DELETE_WINDOW", False);
         XSetWMProtocols(dpy_, proxy_, &wm_delete_, 1);
@@ -212,10 +206,12 @@ namespace
             XDestroyImage(image_);
         }
         for (Cursor c : cursors_)
+        {
             if (c)
             {
                 XFreeCursor(dpy_, c);
             }
+        }
         if (gc_)
         {
             XFreeGC(dpy_, gc_);
@@ -247,10 +243,10 @@ namespace
             Rect c = r.intersect({0, 0, width_, height_});
             if (!c.empty())
             {
-                xr.push_back({(short)c.x, (short)c.y, (unsigned short)c.w, (unsigned short)c.h});
+                xr.push_back({short(c.x), short(c.y), static_cast<unsigned short>(c.w), static_cast<unsigned short>(c.h)});
             }
         }
-        XShapeCombineRectangles(dpy_, win_, kind, 0, 0, xr.data(), (int)xr.size(), ShapeSet, Unsorted);
+        XShapeCombineRectangles(dpy_, win_, kind, 0, 0, xr.data(), int(xr.size()), ShapeSet, Unsorted);
     }
 
     void X11Platform::redraw()
@@ -265,7 +261,9 @@ namespace
 
         Canvas canvas(pixels_.data(), width_, height_, width_, 1.0);
         for (const Rect &r : drawn_)
+        {
             canvas.clear(r.inflated(2));
+        }
         app_->paint(canvas);
 
         if (!shapes_set_ || paint != last_bounding_)
@@ -289,7 +287,9 @@ namespace
             }
         };
         for (const Rect &r : paint)
+        {
             put(r);
+        }
         drawn_ = paint;
     }
 
@@ -306,76 +306,78 @@ namespace
         }
         cursor_ = s;
         cursor_valid_ = true;
-        XDefineCursor(dpy_, win_, cursors_[(int)s]);
+        XDefineCursor(dpy_, win_, cursors_[int(s)]);
     }
 
     void X11Platform::handle(XEvent &ev)
     {
         switch (ev.type)
         {
-        case Expose:
-            if (ev.xexpose.count == 0)
-            {
-                dirty_ = true;
-            }
-            break;
-        case EnterNotify: app_->on_pointer_motion(ev.xcrossing.x, ev.xcrossing.y); break;
-        case LeaveNotify:
-            if (ev.xcrossing.mode == NotifyNormal)
-            {
-                app_->on_pointer_leave();
-            }
-            break;
-        case MotionNotify:
-        {
-            // compress motion
-            XEvent next;
-            while (XCheckTypedWindowEvent(dpy_, win_, MotionNotify, &next))
-                ev = next;
-            app_->on_pointer_motion(ev.xmotion.x, ev.xmotion.y);
-            break;
-        }
-        case ButtonPress:
-        case ButtonRelease:
-        {
-            bool pressed = ev.type == ButtonPress;
-            unsigned b = ev.xbutton.button;
-            app_->on_pointer_motion(ev.xbutton.x, ev.xbutton.y);
-            if (b >= 1 && b <= 3)
-            {
-                if (pressed)
+            case Expose:
+                if (ev.xexpose.count == 0)
                 {
-                    XSetInputFocus(dpy_, win_, RevertToParent, CurrentTime);
+                    dirty_ = true;
                 }
-                app_->on_pointer_button((int)b, pressed);
-            }
-            else if (pressed && (b == 4 || b == 5))
-            {
-                app_->on_scroll(b == 4 ? -10 : 10);
-            }
-            break;
-        }
-        case KeyPress:
-        case KeyRelease: app_->on_key((int)ev.xkey.keycode - 8, ev.type == KeyPress, (ev.xkey.state & ControlMask) ? keys::ModCtrl : 0); break;
-        case ClientMessage:
-            if ((Atom)ev.xclient.data.l[0] == wm_delete_)
-            {
-                app_->on_close_requested();
-            }
-            break;
-        case VisibilityNotify:
-            if (ev.xvisibility.window != win_)
-            {
                 break;
-            }
-            // stay above other windows, but never fight in a tight loop
-            if (ev.xvisibility.state != VisibilityUnobscured && now_ms() - last_raise_ > 1000)
+            case EnterNotify: app_->on_pointer_motion(ev.xcrossing.x, ev.xcrossing.y); break;
+            case LeaveNotify:
+                if (ev.xcrossing.mode == NotifyNormal)
+                {
+                    app_->on_pointer_leave();
+                }
+                break;
+            case MotionNotify:
             {
-                last_raise_ = now_ms();
-                XRaiseWindow(dpy_, win_);
+                // compress motion
+                XEvent next;
+                while (XCheckTypedWindowEvent(dpy_, win_, MotionNotify, &next))
+                {
+                    ev = next;
+                }
+                app_->on_pointer_motion(ev.xmotion.x, ev.xmotion.y);
             }
             break;
-        default: break;
+            case ButtonPress:
+            case ButtonRelease:
+            {
+                bool pressed = ev.type == ButtonPress;
+                unsigned b = ev.xbutton.button;
+                app_->on_pointer_motion(ev.xbutton.x, ev.xbutton.y);
+                if (b >= 1 && b <= 3)
+                {
+                    if (pressed)
+                    {
+                        XSetInputFocus(dpy_, win_, RevertToParent, CurrentTime);
+                    }
+                    app_->on_pointer_button(int(b), pressed);
+                }
+                else if (pressed && (b == 4 || b == 5))
+                {
+                    app_->on_scroll(b == 4 ? -10 : 10);
+                }
+            }
+            break;
+            case KeyPress:
+            case KeyRelease: app_->on_key(int(ev.xkey.keycode) - 8, ev.type == KeyPress, (ev.xkey.state & ControlMask) ? keys::ModCtrl : 0); break;
+            case ClientMessage:
+                if (Atom(ev.xclient.data.l[0]) == wm_delete_)
+                {
+                    app_->on_close_requested();
+                }
+                break;
+            case VisibilityNotify:
+                if (ev.xvisibility.window != win_)
+                {
+                    break;
+                }
+                // stay above other windows, but never fight in a tight loop
+                if (ev.xvisibility.state != VisibilityUnobscured && now_ms() - last_raise_ > 1000)
+                {
+                    last_raise_ = now_ms();
+                    XRaiseWindow(dpy_, win_);
+                }
+                break;
+            default: break;
         }
     }
 
@@ -402,7 +404,7 @@ namespace
             int64_t deadline = app.next_deadline_ms();
             if (deadline >= 0)
             {
-                timeout = (int)std::clamp<int64_t>(deadline - now_ms(), 0, 60000);
+                timeout = int(std::clamp<int64_t>(deadline - now_ms(), 0, 60000));
             }
             if (XPending(dpy_))
             {
@@ -433,7 +435,7 @@ namespace
         XFlush(dpy_);
         app_ = nullptr;
     }
-} // namespace
+}
 
 std::unique_ptr<Platform> make_x11_platform()
 {

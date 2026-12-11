@@ -1,9 +1,7 @@
-// APNG / WebM / MP4 output by piping raw frames into an ffmpeg process.
-// ffmpeg is an optional *runtime* dependency; GIF never needs it
+// raw frames piped into ffmpeg for APNG / WebM / MP4, an optional runtime dependency
 
 #include "encode/encoder.hpp"
 #include "util.hpp"
-
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -53,10 +51,10 @@ namespace
                 const std::string even = "pad=ceil(iw/2)*2:ceil(ih/2)*2";
                 switch (format_)
                 {
-                case OutputFormat::Apng: args.insert(args.end(), {"-c:v", "apng", "-pred", "mixed", "-plays", "0", "-f", "apng"}); break;
-                case OutputFormat::WebM: args.insert(args.end(), {"-vf", even, "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-pix_fmt", "yuv420p", "-f", "webm"}); break;
-                case OutputFormat::Mp4: args.insert(args.end(), {"-vf", even, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4"}); break;
-                case OutputFormat::Gif: break;
+                    case OutputFormat::Apng: args.insert(args.end(), {"-c:v", "apng", "-pred", "mixed", "-plays", "0", "-f", "apng"}); break;
+                    case OutputFormat::WebM: args.insert(args.end(), {"-vf", even, "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-pix_fmt", "yuv420p", "-f", "webm"}); break;
+                    case OutputFormat::Mp4: args.insert(args.end(), {"-vf", even, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4"}); break;
+                    case OutputFormat::Gif: break;
                 }
                 args.push_back(path);
 
@@ -87,14 +85,16 @@ namespace
                     }
                     std::vector<char *> argv;
                     for (auto &a : args)
+                    {
                         argv.push_back(const_cast<char *>(a.c_str()));
+                    }
                     argv.push_back(nullptr);
                     execv(argv[0], argv.data());
                     _exit(127);
                 }
                 close(fds[0]);
                 fd_ = fds[1];
-                logx::debug("ffmpeg started (pid %d) for %s", (int)pid_, path.c_str());
+                logx::debug("ffmpeg started (pid %d) for %s", int(pid_), path.c_str());
                 return true;
             }
 
@@ -175,7 +175,7 @@ namespace
                         return false;
                     }
                     p += r;
-                    n -= (size_t)r;
+                    n -= size_t(r);
                 }
                 return true;
             }
@@ -186,7 +186,7 @@ namespace
             pid_t pid_ = -1;
             int fd_ = -1;
     };
-} // namespace
+}
 
 std::unique_ptr<Encoder> make_ffmpeg_encoder(OutputFormat f)
 {

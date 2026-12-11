@@ -56,7 +56,7 @@ struct RectF
     double cy() const { return y + h / 2; }
     Rect to_rect() const
     {
-        int x0 = (int)std::floor(x), y0 = (int)std::floor(y);
-        return {x0, y0, (int)std::ceil(x + w) - x0, (int)std::ceil(y + h) - y0};
+        int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+        return {x0, y0, int(std::ceil(x + w)) - x0, int(std::ceil(y + h)) - y0};
     }
 };

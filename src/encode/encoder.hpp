@@ -2,7 +2,6 @@
 
 #include "config.hpp"
 #include "encode/image.hpp"
-
 #include <memory>
 #include <string>
 

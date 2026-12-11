@@ -17,7 +17,7 @@ void paint_app_icon(Canvas &c, double x, double y, double s)
 
 std::vector<uint32_t> render_app_icon(int size)
 {
-    std::vector<uint32_t> px((size_t)size * size, 0);
+    std::vector<uint32_t> px(size_t(size) * size, 0);
     Canvas c(px.data(), size, size, size, 1.0);
     paint_app_icon(c, 0, 0, size);
     return px;

@@ -3,12 +3,10 @@
 #include "config.hpp"
 #include "platform/platform.hpp"
 #include "recorder.hpp"
+#include "ui/canvas.hpp"
 #include "util.hpp"
-
 #include <string>
 #include <vector>
-
-#include "ui/canvas.hpp"
 
 class App final : public AppHandler
 {

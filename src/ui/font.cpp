@@ -1,7 +1,4 @@
 #include "ui/font.hpp"
-
-#include <cmath>
-
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #if defined(__GNUC__)
@@ -14,6 +11,7 @@
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
+#include <cmath>
 
 extern "C"
 {
@@ -60,7 +58,7 @@ float UiFont::descent(float px) const
 
 const UiFont::Glyph &UiFont::glyph(uint32_t cp, float px, int subpixel)
 {
-    uint64_t key = ((uint64_t)cp << 32) | ((uint64_t)(uint32_t)std::lround(px * 16) << 2) | (subpixel & 3);
+    uint64_t key = (uint64_t(cp) << 32) | (uint64_t(uint32_t(std::lround(px * 16))) << 2) | (subpixel & 3);
     auto it = cache_.find(key);
     if (it != cache_.end())
     {
@@ -73,18 +71,18 @@ const UiFont::Glyph &UiFont::glyph(uint32_t cp, float px, int subpixel)
         float scale = stbtt_ScaleForPixelHeight(info_.get(), px);
         float shift = (subpixel & 3) * 0.25f;
         int adv = 0, lsb = 0;
-        stbtt_GetCodepointHMetrics(info_.get(), (int)cp, &adv, &lsb);
+        stbtt_GetCodepointHMetrics(info_.get(), int(cp), &adv, &lsb);
         g.advance = adv * scale;
         int x0, y0, x1, y1;
-        stbtt_GetCodepointBitmapBoxSubpixel(info_.get(), (int)cp, scale, scale, shift, 0, &x0, &y0, &x1, &y1);
+        stbtt_GetCodepointBitmapBoxSubpixel(info_.get(), int(cp), scale, scale, shift, 0, &x0, &y0, &x1, &y1);
         g.w = x1 - x0;
         g.h = y1 - y0;
         g.xoff = x0;
         g.yoff = y0;
         if (g.w > 0 && g.h > 0)
         {
-            g.bitmap.resize((size_t)g.w * g.h);
-            stbtt_MakeCodepointBitmapSubpixel(info_.get(), g.bitmap.data(), g.w, g.h, g.w, scale, scale, shift, 0, (int)cp);
+            g.bitmap.resize(size_t(g.w) * g.h);
+            stbtt_MakeCodepointBitmapSubpixel(info_.get(), g.bitmap.data(), g.w, g.h, g.w, scale, scale, shift, 0, int(cp));
         }
         else
         {
@@ -100,7 +98,7 @@ float UiFont::kerning(uint32_t a, uint32_t b, float px) const
     {
         return 0;
     }
-    return stbtt_GetCodepointKernAdvance(info_.get(), (int)a, (int)b) * stbtt_ScaleForPixelHeight(info_.get(), px);
+    return stbtt_GetCodepointKernAdvance(info_.get(), int(a), int(b)) * stbtt_ScaleForPixelHeight(info_.get(), px);
 }
 
 float UiFont::measure(std::string_view s, float px)
@@ -122,7 +120,7 @@ float UiFont::measure(std::string_view s, float px)
 
 uint32_t utf8_next(std::string_view s, size_t &i)
 {
-    unsigned char c = (unsigned char)s[i++];
+    unsigned char c = static_cast<unsigned char>(s[i++]);
     if (c < 0x80)
     {
         return c;
@@ -133,13 +131,13 @@ uint32_t utf8_next(std::string_view s, size_t &i)
         return 0xFFFD;
     }
     uint32_t cp = c & (0x3F >> extra);
-    for (int k = 0; k < extra; k++)
+    for (int k = 0; k < extra; ++k)
     {
-        if (i >= s.size() || ((unsigned char)s[i] & 0xC0) != 0x80)
+        if (i >= s.size() || (static_cast<unsigned char>(s[i]) & 0xC0) != 0x80)
         {
             return 0xFFFD;
         }
-        cp = (cp << 6) | ((unsigned char)s[i++] & 0x3F);
+        cp = (cp << 6) | (static_cast<unsigned char>(s[i++]) & 0x3F);
     }
     return cp;
 }

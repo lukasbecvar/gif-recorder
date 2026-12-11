@@ -1,5 +1,4 @@
 #include "recorder.hpp"
-
 #include <cmath>
 
 Recorder::~Recorder()
@@ -33,8 +32,8 @@ bool Recorder::begin(const Config &config, int64_t start_at, std::string &error)
         error = "No frames received from the screen";
         return false;
     }
-    int w = std::max(1, (int)std::lround(probe.width * config.scale_percent / 100.0));
-    int h = std::max(1, (int)std::lround(probe.height * config.scale_percent / 100.0));
+    int w = std::max(1, int(std::lround(probe.width * config.scale_percent / 100.0)));
+    int h = std::max(1, int(std::lround(probe.height * config.scale_percent / 100.0)));
 
     std::string dir = config.effective_save_dir();
     if (!make_dirs(dir))
@@ -72,7 +71,9 @@ void Recorder::tick()
     }
     // skip missed slots instead of bursting
     while (next_frame_ <= now)
+    {
         next_frame_ += interval_;
+    }
     Image frame;
     if (!capture_->grab(frame))
     {
@@ -100,7 +101,7 @@ int64_t Recorder::elapsed_ms() const
 double Recorder::progress() const
 {
     int total = worker_.frames_pushed();
-    return total > 0 ? std::min(1.0, (double)worker_.frames_done() / total) : 0.0;
+    return total > 0 ? std::min(1.0, double(worker_.frames_done()) / total) : 0.0;
 }
 
 void Recorder::finish(DoneFn done)
